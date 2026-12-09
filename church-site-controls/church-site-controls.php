@@ -17,5 +17,7 @@ require_once __DIR__ . '/includes/class-csc-page-polish.php';
 require_once __DIR__ . '/includes/class-csc-promotions-preview.php';
 require_once __DIR__ . '/includes/class-csc-parish-promotions.php';
 require_once __DIR__ . '/includes/class-csc-promotion-abilities.php';
+require_once __DIR__ . '/includes/class-csc-alert-rules.php';
+require_once __DIR__ . '/includes/class-csc-parish-alerts.php';
 add_action('wp_abilities_api_categories_init', array('CSC_Controls', 'register_category'));
 add_action('wp_abilities_api_init', array('CSC_Controls', 'register_abilities'));
