@@ -3,6 +3,60 @@
     const root = document.getElementById('csc-parish-alerts');
     if (!root) return;
     const labels = { weather: 'Weather alert', cancellation: 'Cancellation', parish: 'Parish alert' };
+    const fragment = new URLSearchParams(location.hash.slice(1));
+    const previewId = fragment.get('csc-alert-preview');
+    if (previewId) {
+        // Only an authenticated, nonce-bound POST can return saved draft data.
+        // Neither the HTML shell nor the public REST feed contains the draft.
+        const clearPreview = () => { root.replaceChildren(); root.hidden = true; };
+        let request = null;
+        async function preview() {
+            clearPreview();
+            if (request) request.abort();
+            request = new AbortController();
+            const activeRequest = request;
+            const timeout = setTimeout(() => activeRequest.abort(),8000);
+            try {
+                const url = new URL(root.dataset.previewEndpoint,location.href);
+                if (url.origin !== location.origin) throw Error('Unexpected preview origin');
+                const body = new URLSearchParams({action:'csc_alert_preview',id:previewId,nonce:fragment.get('nonce') || ''});
+                const response = await fetch(url.href,{method:'POST',body,cache:'no-store',credentials:'same-origin',signal:activeRequest.signal});
+                if (!response.ok) throw Error('Preview access denied');
+                const result = await response.json();
+                const row = result.data;
+                if (request !== activeRequest || activeRequest.signal.aborted || document.hidden ||
+                    !result.success || !row || !Object.prototype.hasOwnProperty.call(labels,row.category) ||
+                    typeof row.title !== 'string' || typeof row.message !== 'string') return;
+                const marker = document.createElement('div');
+                marker.className = 'csc-alert-preview-marker';
+                marker.textContent = 'PRIVATE PREVIEW — NOT A PUBLIC ALERT';
+                const card = document.createElement('article');
+                card.className = 'csc-alert-card';
+                card.dataset.category = row.category;
+                const label = document.createElement('div');
+                label.className = 'csc-alert-label';
+                label.textContent = labels[row.category];
+                const title = document.createElement('strong');
+                title.className = 'csc-alert-title';
+                title.textContent = row.title;
+                const message = document.createElement('div');
+                message.className = 'csc-alert-message';
+                message.textContent = row.message;
+                card.append(label,title,message);
+                root.replaceChildren(marker,card);
+                root.hidden = false;
+            } catch (err) {
+                if (request === activeRequest) clearPreview();
+            } finally { clearTimeout(timeout); }
+        }
+        function hidePreview() { if (request) request.abort(); clearPreview(); }
+        window.addEventListener('pagehide',hidePreview);
+        window.addEventListener('pageshow',event => { if (event.persisted) preview(); });
+        document.addEventListener('visibilitychange',() => { if (document.hidden) hidePreview(); else preview(); });
+        preview();
+        return;
+    }
+    if (root.dataset.public !== '1') return;
     let timer = null, expiryTimer = null, controller = null, generation = 0;
     let records = [], lastSignature = '';
     let policy = '', serverClock = 0, monotonic = 0;
@@ -56,7 +110,8 @@
         if (controller) controller.abort();
         const seq = ++generation;
         controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 8000);
+        const activeController = controller;
+        const timeout = setTimeout(() => activeController.abort(), 8000);
         const started = performance.now();
         try {
             const url = new URL(root.dataset.feed,location.href);
