@@ -69,6 +69,15 @@ final class CBP_PDF_Merger
 
     private static function find_tool()
     {
+        // Optional trusted wp-config.php paths for account-local utilities.
+        foreach (array('qpdf' => 'CBP_QPDF_PATH', 'pdfunite' => 'CBP_PDFUNITE_PATH') as $name => $constant) {
+            if (defined($constant)) {
+                $configured = constant($constant);
+                if (is_string($configured) && substr($configured, 0, 1) === '/' && is_file($configured) && is_executable($configured)) {
+                    return array('name' => $name, 'path' => $configured);
+                }
+            }
+        }
         $candidates = array(
             'qpdf' => array('/usr/bin/qpdf', '/usr/local/bin/qpdf'),
             'pdfunite' => array('/usr/bin/pdfunite', '/usr/local/bin/pdfunite'),
