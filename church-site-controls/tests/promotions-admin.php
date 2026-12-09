@@ -148,6 +148,13 @@ $feed = CSC_Parish_Promotions::public_feed();
 check_backend($feed['mode'] === 'managed' && count($feed['items']) === 2, 'managed mode uses live staff records rather than archived posters');
 check_backend($feed['items'][0]['title'] === 'Promotion 11' && $feed['items'][0]['info_label'] === 'Details' && $feed['items'][0]['signup_label'] === 'Register', 'public feed returns correct staff CTA data');
 check_backend(!array_key_exists('start', $feed['items'][0]) && !array_key_exists('id', $feed['items'][0]), 'public feed excludes internal record metadata');
+check_backend($feed['presentation']==='legacy','legacy public layout remains default');
+check_backend($feed['items'][0]['event_when']==='' && $feed['items'][0]['description']==='','legacy records need no metadata migration');
+$GLOBALS['meta'][11]['_csc_promo_event_when']='Wednesday at 5:30 PM';
+$GLOBALS['meta'][11]['_csc_promo_event_where']="St. Peter's";
+$GLOBALS['meta'][11]['_csc_promo_description']='A short announcement.';
+$enhanced=CSC_Parish_Promotions::public_feed();
+check_backend($enhanced['items'][0]['event_when']==='Wednesday at 5:30 PM' && $enhanced['items'][0]['event_where']==="St. Peter's" && $enhanced['items'][0]['description']==='A short announcement.','optional details included in public feed');
 $response = CSC_Parish_Promotions::rest_feed();
 check_backend($response->status === 200 && strpos($response->headers['Cache-Control'], 'no-store') !== false, 'date-sensitive endpoint forbids caching');
 $GLOBALS['posts'] = array();
@@ -212,7 +219,7 @@ check_backend(strpos($js, "root.dataset.mode === 'managed'") !== false, 'fetch e
 check_backend(strpos($admin, "wp.media") !== false && strpos($admin, "image.sizes") !== false, 'staff use native image library');
 // MCP and staff share the existing validation and data model.
 $call = static function ($name,$args=array()) { return CSC_Promotion_Abilities::dispatch($name,$args); };
-$input=array('title'=>'Advent prayer','image_id'=>5001,'start'=>'2026-10-18','end'=>'2026-10-20','status'=>'publish','info_url'=>'https://stpeterpr.org/design-demo/?page_id=22#prayer');
+$input=array('title'=>'Advent prayer','image_id'=>5001,'start'=>'2026-10-18','end'=>'2026-10-20','status'=>'publish','info_url'=>'https://stpeterpr.org/design-demo/?page_id=22#prayer','event_when'=>'Wednesday at 5:30 PM','event_where'=>"St. Peter's",'description'=>'Join us for prayer.');
 $GLOBALS['can_edit']=false;
 check_backend(is_wp_error($call('list-promotions')), 'MCP list requires authorization');
 $GLOBALS['can_edit']=true;
@@ -228,12 +235,14 @@ check_backend(is_wp_error($call('create-promotion',array_replace($input,array('i
 check_backend(is_wp_error($call('create-promotion',array_replace($input,array('unknown'=>true)))), 'unknown field rejected');
 $created=$call('create-promotion',$input);
 check_backend(!is_wp_error($created) && $created['active']===true && $created['record']['status']==='publish', 'MCP create published and active');
+check_backend($created['record']['event_when']==='Wednesday at 5:30 PM','MCP optional event details persisted');
+check_backend(is_wp_error($call('create-promotion',array_replace($input,array('description'=>str_repeat('x',601))))),'oversized event description refused');
 $id=$created['record']['id']; $rev=$created['record']['revision'];
 check_backend(count($call('list-promotions')['records'])===1, 'MCP list includes persisted promotion');
 check_backend(is_wp_error($call('create-promotion',$input)), 'overlapping duplicate rejected');
 check_backend(is_wp_error($call('update-promotion',array('id'=>$id,'expected_revision'=>str_repeat('0',64),'end'=>'2026-10-21'))), 'stale revision rejected');
 $changed=$call('update-promotion',array('id'=>$id,'expected_revision'=>$rev,'end'=>'2026-10-21'));
-check_backend(!is_wp_error($changed) && $changed['record']['end']==='2026-10-21' && $changed['record']['info_url']===$input['info_url'], 'partial update preserves other fields');
+check_backend(!is_wp_error($changed) && $changed['record']['end']==='2026-10-21' && $changed['record']['info_url']===$input['info_url'] && $changed['record']['event_when']===$input['event_when'] && $changed['record']['description']===$input['description'], 'partial update preserves other fields');
 check_backend($changed['record']['revision']!==$rev, 'metadata-only edit changes revision even in same second');
 $withdrawn=$call('update-promotion',array('id'=>$id,'expected_revision'=>$changed['record']['revision'],'status'=>'draft'));
 check_backend(!is_wp_error($withdrawn) && !$withdrawn['active'] && $withdrawn['record']['status']==='draft', 'withdraw without deleting');
