@@ -88,6 +88,7 @@ test-church-site-controls:
 	@php church-site-controls/tests/parish-alert-integration.php
 	@node --check church-site-controls/assets/parish-alerts.js
 	@node --check church-site-controls/assets/parish-alert-admin.js
+	@node church-site-controls/tests/parish-alert-layout.js
 	@command -v node >/dev/null 2>&1 && node --check church-site-controls/assets/promotions-preview.js && node --check church-site-controls/assets/promotions-admin.js || true
 
 CPD_VERSION := $(shell sed -n 's/^[[:space:]]*\* Version:[[:space:]]*//p' church-plugin-deployer/church-plugin-deployer.php | head -n 1)
