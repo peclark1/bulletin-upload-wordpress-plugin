@@ -58,3 +58,19 @@ define('CSC_ALERT_FLOCKNOTE_REVIEW_ENABLED', false);
 Existing CSC production site opt-in is still required. No production flag, RSS fetch or database change has been performed by the development branch itself. Keep version suffix dev1 until regression and integration gates are satisfied. Added pure-rule and isolated WordPress-stub tests plus JS syntax checks to the existing Makefile target. The stub tests are not a WordPress deployment test. Real permission/nonces, atomic writes, rendering, scheduler and cache behavior still require testing.
 
 Next: verify CI, harden based on actual test results, add approved current weather policy, test private preview and Flocknote review after explicit installation approval. Scheduled polling and automatic publication remain separate follow-up gates.
+
+## Third increment (0.5.0-dev2)
+
+Production dev1 checks, reported by Peter on December 8: plugin upgraded, existing site functionality checked, draft stored and audit displayed. Public display remained OFF. Flocknote initially failed with http_request_not_executed because WordPress had WP_HTTP_BLOCK_EXTERNAL=true; Peter added rss.flocknote.com to WP_ACCESSIBLE_HOSTS without disabling the block. First successful check shown at 21:49 Central, no historical imports shown.
+
+Dev2 adds private website preview of a saved draft on the homepage via a generic empty shell and authenticated, nonce-bound POST to admin-ajax.php. No private draft text or nonce in the public page HTML. Preview credentials are carried in the browser fragment, not the HTTP URL. Preview is conspicuously marked and cleared on page hide; private response is no-store. Do not share preview links. Actual browser, logged-out and caching checks remain required. Public enable flag remains independent.
+
+New admin layout, confirmed draft deletion with retained audit, and review candidate prefill: the imported excerpt requires explicit expiry and must first be saved as a draft. Source GUID is retained and linked to the corresponding alert. Review candidates age out after two days; imported drafts remain in the alert store.
+
+Scheduled polling is separately opt-in:
+```php
+define('CSC_ALERT_FLOCKNOTE_SCHEDULE_ENABLED', true);
+```
+Do not set until the operator authorizes it. Existing review enabled and feed URL settings are required. An administrator visiting wp-admin registers the two-minute WP-Cron event; disabling the flag stops polling and an administrator visit removes the event. Actual execution depends on WordPress Cron and hosting traffic; check last attempt and success and consider a server-side cron if necessary. Manual checks and scheduled checks share an atomic attempt reservation and diagnostic state; the existing RSS baseline is retained. Failed fetches do not alter the queue or published alerts. No automatic public publication or outbound notifications. No new production configuration or installation performed by development itself.
+
+Rollback: keep dev1 ZIP and verified backup; turn schedule flag off before downgrading, clear csc_alert_flocknote_tick if necessary with WP-CLI. Both versions share the same option keys; dev2 adds fields without a migration. Public alert flag remains false during preview tests. Verify production-specific WordPress admin-ajax/nonce security, actual Kadence placement, cache isolation, mobile layout, candidate prefill/deletion and cron cadence before enabling public alerts. No test Flocknote message to parishioners.
