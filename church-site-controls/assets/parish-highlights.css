@@ -1,0 +1,28 @@
+/* Parish Highlights: warm, readable, text-first seasonal information. */
+.csc-parish-highlights[hidden] { display:none !important; }
+.csc-parish-highlights {
+  box-sizing:border-box;
+  max-width:var(--global-content-width,1290px);
+  margin:clamp(1.25rem,3vw,2.5rem) auto;
+  padding:clamp(1rem,3vw,2rem);
+  background:#f7f3e8;
+  border:1px solid #e1d4b4;
+  border-top:4px solid #b38a39;
+  border-radius:8px;
+  color:#142d4c;
+  text-align:center;
+}
+.csc-highlight-eyebrow {
+  font-size:.85rem;
+  font-weight:700;
+  letter-spacing:.12em;
+  text-transform:uppercase;
+  color:#76550f;
+  margin:0 0 .75rem;
+}
+.csc-highlight-card + .csc-highlight-card { border-top:1px solid #e1d4b4; margin-top:1.25rem; padding-top:1.25rem; }
+.csc-parish-highlights .csc-highlight-title { color:#142d4c; font-size:clamp(1.4rem,3vw,2rem); margin:0 0 .65rem; }
+.csc-highlight-message { white-space:pre-line; overflow-wrap:anywhere; line-height:1.65; margin:0 auto .8rem; max-width:75ch; }
+.csc-highlight-link { display:inline-block; font-weight:700; color:#214f7a; text-decoration:underline; text-underline-offset:.2em; padding:.35rem; }
+.csc-highlight-preview-label { background:#142d4c; color:#fff; font-size:.8rem; padding:.35rem .6rem; font-weight:700; margin:0 0 .75rem; }
+@media(max-width:600px) { .csc-parish-highlights { margin:1rem 0; padding:1rem; } }
