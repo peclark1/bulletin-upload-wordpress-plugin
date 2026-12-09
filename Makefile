@@ -85,6 +85,7 @@ test-church-site-controls:
 	@php church-site-controls/tests/production-site-guard.php
 	@php church-site-controls/tests/frontend-site-identity.php
 	@php church-site-controls/tests/parish-alert-rules.php
+	@php church-site-controls/tests/parish-alert-integration.php
 	@node --check church-site-controls/assets/parish-alerts.js
 	@node --check church-site-controls/assets/parish-alert-admin.js
 	@command -v node >/dev/null 2>&1 && node --check church-site-controls/assets/promotions-preview.js && node --check church-site-controls/assets/promotions-admin.js || true
