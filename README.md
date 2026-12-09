@@ -61,6 +61,19 @@ The source URL is restricted to the OpenAI signed attachment-download host/path 
 
 Before enabling this on production, install the test build on staging, probe a fresh real attachment URL, compare its hash with the original file, verify server merger availability, assemble a representative bulletin, compare page order/rendering and parser output to a browser-built preview, and test pending-work refusal and failure cleanup. Run `php tests/test-agent-preview.php` for mocked boundary tests; they do not demonstrate actual network transfer or PDF fidelity.
 
+### Direct attachment transport (test80)
+
+The signed-URL transfer probe on production could not fetch the real Gmail attachment from the temporary download host. The alternative `transfer-bulletin-source` ability accepts the original attachment as sequential, canonical Base64 chunks, without a server-side network request. Obtain the attachment bytes and their SHA-256 from the original source, not extracted text. Pass the same exact `expected_size` and `expected_source_sha256` to every call.
+
+- `operation: append`: use decoded byte offsets 0, 49152, 98304, etc. Each chunk contains exactly 49152 raw bytes (65536 Base64 characters), except the final chunk. Identical retries are safe; out-of-order or conflicting data is refused.
+- Wait for `complete: true` and the matching source SHA-256.
+- `operation: prepare`: provide `date` and `filename`. This uses the same private preview assembly and no-overwrite commit gate as the URL route. On success it removes the staged source.
+- `operation: discard`: removes only the matching staged source, never an existing preview or review.
+
+Each administrator has one private bounded transfer slot, at most 20 MiB, protected by a file lock. Abandoned partial files expire after one hour and are cleaned when the next transfer action runs. No source bytes are published or added to the Media Library. The URL route remains available for environments where it works. Both routes require an authorized administrator and preserve human approval/publication.
+
+On production, enable the new ability explicitly in the MCP server permission screen. First test a known attachment with its original checksum, verify the returned checksum, then prepare and run the parser. Do not approve or republish a historical test bulletin. The unit tests cover chunk replay, invalid offsets, hash mismatches, cleanup and pending-work refusal; the actual connector byte transfer still requires a live test.
+
 ## Approved weekly history and navigation
 
 Approved website information is stored in a dedicated WordPress table named
