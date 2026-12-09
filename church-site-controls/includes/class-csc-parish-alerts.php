@@ -139,8 +139,8 @@ final class CSC_Parish_Alerts {
         if (!$row) { wp_send_json_error(array('message'=>'Draft not found.'),404); }
         wp_send_json_success($row);
     }
-    private static function preview_url($id) {
-        return add_query_arg('csc_alert_preview','1',home_url('/')) .
+    private static function preview_url($id,$url = null) {
+        return add_query_arg('csc_alert_preview','1',$url ?: home_url('/')) .
             '#csc-alert-preview=' . rawurlencode($id) . '&nonce=' . rawurlencode(wp_create_nonce('csc_alert_preview_'.$id));
     }
     public static function enqueue() {
@@ -241,7 +241,17 @@ final class CSC_Parish_Alerts {
               <div class="csc-alert-message"><?php echo esc_html($row['message']); ?></div>
             </div>
             <?php if ($id !== '' && $row['status'] === 'draft') : ?>
-              <p><a class="button" target="_blank" rel="noopener noreferrer" href="<?php echo esc_url(self::preview_url($id)); ?>">Preview saved draft on website</a></p>
+              <p><label for="csc-alert-preview-page">Preview on page:</label><br>
+              <select id="csc-alert-preview-page" class="large-text">
+                <option value="<?php echo esc_url(self::preview_url($id)); ?>">Homepage</option>
+                <?php foreach (get_pages(array('post_status'=>'publish','sort_column'=>'post_title')) as $page) :
+                    $permalink = get_permalink($page);
+                    if (!$permalink || wp_parse_url($permalink,PHP_URL_HOST) !== wp_parse_url(home_url(),PHP_URL_HOST)) { continue; }
+                    ?>
+                  <option value="<?php echo esc_url(self::preview_url($id,$permalink)); ?>"><?php echo esc_html($page->post_title ?: '(Untitled page)'); ?></option>
+                <?php endforeach; ?>
+              </select></p>
+              <p><a id="csc-alert-open-preview" class="button" target="_blank" rel="noopener noreferrer" href="<?php echo esc_url(self::preview_url($id)); ?>">Preview saved draft on website</a></p>
               <p>Save your changes before opening the website preview.</p>
             <?php else : ?><p>Save a draft to preview it on the website.</p><?php endif; ?>
           </section></div>
