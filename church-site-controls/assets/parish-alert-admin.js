@@ -15,4 +15,10 @@
     [category,title,message].forEach(field => field.addEventListener('input',update));
     category.addEventListener('change',update);
     update();
+    const page = document.getElementById('csc-alert-preview-page');
+    const open = document.getElementById('csc-alert-open-preview');
+    if (page && open) page.addEventListener('change',() => {
+        const url = new URL(page.value,location.href);
+        if (url.origin === location.origin) open.href = url.href;
+    });
 })();
