@@ -195,6 +195,7 @@ final class CSC_Parish_Alerts {
               <?php endif; ?></td></tr>
           <?php endforeach; ?>
           </tbody></table>
+          <?php CSC_Alert_Flocknote::review_panel(); ?>
           <h2>Recent history</h2>
           <ul><?php foreach (array_slice(array_reverse($state['audit']),0,30) as $event) : ?>
               <li><?php echo esc_html(wp_date('Y-m-d H:i',$event['at'],new DateTimeZone(self::ZONE)).' — '.$event['intent'].' — '.$event['title'].' — user '.$event['actor']); ?></li>
