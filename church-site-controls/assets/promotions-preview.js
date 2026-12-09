@@ -21,10 +21,18 @@
 
   function buildFeed(feed) {
     const demo = feed.mode === 'demo';
+    const enhanced = !demo && feed.presentation === 'cards';
+    const staticCards = enhanced && feed.items.length <= 3;
+    root.dataset.presentation = enhanced ? (staticCards ? 'cards' : 'enhanced-carousel') : 'legacy';
+    if (staticCards) root.removeAttribute('aria-roledescription');
+    else root.setAttribute('aria-roledescription','carousel');
     root.dataset.mode = feed.mode;
     root.replaceChildren();
     const intro = el('div', 'csc-promo-intro');
     intro.appendChild(el('p', 'csc-promo-eyebrow', 'Parish life'));
+    if (feed.privatePreview) {
+      intro.appendChild(el('p','csc-promo-private-label','PRIVATE PREVIEW — NEW PROMOTIONS LAYOUT'));
+    }
     const heading = el('h2', '', 'Featured at Our Parishes');
     heading.id = 'csc-promo-heading';
     intro.appendChild(heading);
@@ -35,19 +43,30 @@
     root.appendChild(intro);
 
     const stage = el('div', 'csc-promo-stage');
-    stage.setAttribute('aria-label', 'Promotional posters');
+    stage.setAttribute('aria-label', staticCards ? 'Featured parish events' : 'Promotional posters');
+    if (staticCards) stage.dataset.count = String(feed.items.length);
     for (const [index, item] of feed.items.entries()) {
-      const slide = el('article', 'csc-promo-slide ' + (index === 0 ? 'is-current' : 'is-off'));
+      const slide = el('article', 'csc-promo-slide ' + (staticCards || index === 0 ? 'is-current' : 'is-off'));
       slide.dataset.index = String(index);
       slide.dataset.title = item.title;
-      slide.setAttribute('aria-roledescription', 'slide');
-      slide.setAttribute('aria-label', item.title + ', ' + (index + 1) + ' of ' + feed.items.length);
-      if (index !== 0) { slide.setAttribute('aria-hidden', 'true'); slide.inert = true; }
+      if (!staticCards) {
+        slide.setAttribute('aria-roledescription', 'slide');
+        slide.setAttribute('aria-label', item.title + ', ' + (index + 1) + ' of ' + feed.items.length);
+        if (index !== 0) { slide.setAttribute('aria-hidden', 'true'); slide.inert = true; }
+      }
+      if (enhanced) {
+        const details = el('div','csc-promo-details');
+        details.appendChild(el('h3','csc-promo-title',item.title));
+        if (item.event_when) details.appendChild(el('p','csc-promo-when',item.event_when));
+        if (item.event_where) details.appendChild(el('p','csc-promo-where',item.event_where));
+        if (item.description) details.appendChild(el('p','csc-promo-description',item.description));
+        slide.appendChild(details);
+      }
       const artwork = el('div', 'csc-promo-artwork');
       const img = el('img', 'csc-promo-poster');
       img.src = item.image.src;
       if (item.image.srcset) img.srcset = item.image.srcset;
-      img.sizes = '(max-width: 760px) 92vw, 650px';
+      img.sizes = staticCards ? '(max-width: 760px) 92vw, '+(feed.items.length===1?'650px':feed.items.length===2?'550px':'400px') : '(max-width: 760px) 92vw, 650px';
       img.alt = item.image.alt || item.title;
       img.loading = index === 0 ? 'eager' : 'lazy';
       artwork.appendChild(img);
@@ -70,16 +89,18 @@
       }
       if (!actions.childElementCount) actions.classList.add('is-empty');
       slide.appendChild(actions);
-      const select = el('button', 'csc-promo-select');
-      select.type = 'button';
-      select.tabIndex = -1;
-      select.setAttribute('aria-label', 'Show ' + item.title + ' in the center');
-      slide.appendChild(select);
+      if (!staticCards) {
+        const select = el('button', 'csc-promo-select');
+        select.type = 'button';
+        select.tabIndex = -1;
+        select.setAttribute('aria-label', 'Show ' + item.title + ' in the center');
+        slide.appendChild(select);
+      }
       stage.appendChild(slide);
     }
     root.appendChild(stage);
 
-    if (feed.items.length > 1) {
+    if (!staticCards && feed.items.length > 1) {
       const controls = el('div', 'csc-promo-controls');
       controls.setAttribute('aria-label', 'Slideshow controls');
       const prev = el('button', 'csc-promo-prev', '\u2190');
@@ -112,7 +133,7 @@
 
   function attachCarousel() {
     const slides = Array.from(root.querySelectorAll('.csc-promo-slide'));
-    if (slides.length < 2) return () => {};
+    if (root.dataset.presentation === 'cards' || slides.length < 2) return () => {};
     const dots = Array.from(root.querySelectorAll('.csc-promo-dot'));
     const status = root.querySelector('.csc-promo-status');
     const previous = root.querySelector('.csc-promo-prev');
@@ -227,17 +248,42 @@
   if (!endpoint) return;
   const url = new URL(endpoint, window.location.href);
   url.searchParams.set('_', String(Date.now())); // protect date-based expiry against CDN caches
-  fetch(url.toString(), {cache: 'no-store', credentials: 'same-origin'})
-    .then(response => {
-      if (!response.ok) throw new Error('Promotion feed unavailable');
-      return response.json();
-    })
+  // Private layout preview uses only active public records; the server must
+  // authorize the request. Invalid/anonymous links fall back to public layout.
+  async function getFeed() {
+    if (new URL(window.location.href).searchParams.get('csc_promo_preview') === '1' &&
+        root.dataset.previewEndpoint) {
+      try {
+        const nonce = new URLSearchParams(window.location.hash.slice(1)).get('csc-promo-nonce');
+        const previewURL = new URL(root.dataset.previewEndpoint,window.location.href);
+        if (nonce && previewURL.origin === window.location.origin) {
+          const response = await fetch(previewURL.toString(),{
+            method:'POST',body:new URLSearchParams({action:'csc_promo_layout_preview',nonce}),
+            cache:'no-store',credentials:'same-origin',redirect:'error'
+          });
+          if (response.ok) {
+            const result = await response.json();
+            if (result.success && result.data && result.data.mode === 'managed' &&
+                Array.isArray(result.data.items)) return {...result.data,privatePreview:true};
+          }
+        }
+      } catch (_) { /* fall back to normal public display */ }
+    }
+    const response = await fetch(url.toString(), {cache: 'no-store', credentials: 'same-origin'});
+    if (!response.ok) throw new Error('Promotion feed unavailable');
+    return response.json();
+  }
+  getFeed()
     .then(feed => {
       if (!feed || !['demo', 'managed'].includes(feed.mode) || !Array.isArray(feed.items)) {
         throw new Error('Invalid promotion feed');
       }
       if (!feed.items.length) {
         dispose();
+        if (feed.privatePreview) {
+          root.replaceChildren(el('p','csc-promo-private-label','PRIVATE PREVIEW — no active promotions today.'));
+          return;
+        }
         root.hidden = true;
         if (sectionGroup) sectionGroup.hidden = true;
         return;
