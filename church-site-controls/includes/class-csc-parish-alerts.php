@@ -106,18 +106,58 @@ final class CSC_Parish_Alerts {
         if (!self::authorized()) { return; }
         register_rest_route('parish-alerts/v1','/active',array('methods'=>'GET','callback'=>array(__CLASS__,'feed'),'permission_callback'=>'__return_true'));
     }
+    // The preview page HTML contains only an empty shell, never draft text
+    // or a session nonce. The nonce travels in the browser URL fragment.
+    public static function preview_requested() {
+        return self::authorized() && isset($_GET['csc_alert_preview']) &&
+            $_GET['csc_alert_preview'] === '1';
+    }
+    public static function preview_headers() {
+        if (!self::preview_requested()) { return; }
+        if (!defined('DONOTCACHEPAGE')) { define('DONOTCACHEPAGE',true); }
+        nocache_headers();
+        header('Cache-Control: private, no-store, max-age=0');
+    }
+    public static function preview_item($id) {
+        if (!self::can_manage() || !is_string($id) ||
+            !preg_match('/^[a-f0-9-]{36}$/D',$id)) { return null; }
+        $state = self::state();
+        if (is_wp_error($state)) { return null; }
+        $row = $state['records'][$id] ?? null;
+        if (!is_array($row) || $row['status'] !== 'draft') { return null; }
+        return array_intersect_key($row,array_flip(array('category','title','message')));
+    }
+    public static function preview_ajax() {
+        nocache_headers();
+        header('Cache-Control: private, no-store, max-age=0');
+        $id = isset($_POST['id']) && is_string($_POST['id']) ? wp_unslash($_POST['id']) : '';
+        if (!is_user_logged_in() || !self::can_manage() ||
+            !check_ajax_referer('csc_alert_preview_'.$id,'nonce',false)) {
+            wp_send_json_error(array('message'=>'Preview access denied.'),403);
+        }
+        $row = self::preview_item($id);
+        if (!$row) { wp_send_json_error(array('message'=>'Draft not found.'),404); }
+        wp_send_json_success($row);
+    }
+    private static function preview_url($id) {
+        return add_query_arg('csc_alert_preview','1',home_url('/')) .
+            '#csc-alert-preview=' . rawurlencode($id) . '&nonce=' . rawurlencode(wp_create_nonce('csc_alert_preview_'.$id));
+    }
     public static function enqueue() {
-        if (!self::enabled()) { return; }
+        if (!self::enabled() && !self::preview_requested()) { return; }
         $base = plugin_dir_url(dirname(__DIR__) . '/church-site-controls.php');
-        wp_enqueue_style('csc-parish-alerts',$base.'assets/parish-alerts.css',array(),'0.5.0-dev1');
-        wp_enqueue_script('csc-parish-alerts',$base.'assets/parish-alerts.js',array(),'0.5.0-dev1',true);
+        wp_enqueue_style('csc-parish-alerts',$base.'assets/parish-alerts.css',array(),'0.5.0-dev2');
+        wp_enqueue_script('csc-parish-alerts',$base.'assets/parish-alerts.js',array(),'0.5.0-dev2',true);
     }
     public static function shell() {
-        if (!self::enabled()) { return; }
-        // Never cache alert text inside page HTML. A fresh feed controls visibility.
+        if (!self::enabled() && !self::preview_requested()) { return; }
+        // No private data in cached markup, including preview request URLs.
         echo '<section id="csc-parish-alerts" aria-label="Parish alerts" aria-live="polite" data-feed="' .
-            esc_url(rest_url('parish-alerts/v1/active')) . '" hidden></section>';
-        echo '<noscript><p class="csc-alert-noscript">JavaScript is needed to display current parish alerts. Check parish Flocknote messages for urgent notices.</p></noscript>';
+            esc_url(rest_url('parish-alerts/v1/active')) . '" data-public="' . (self::enabled() ? '1' : '0') .
+            '" data-preview-endpoint="' . esc_url(admin_url('admin-ajax.php')) . '" hidden></section>';
+        if (self::enabled()) {
+            echo '<noscript><p class="csc-alert-noscript">JavaScript is needed to display current parish alerts. Check parish Flocknote messages for urgent notices.</p></noscript>';
+        }
     }
     public static function menu() {
         if (!self::can_manage()) { return; }
@@ -126,8 +166,8 @@ final class CSC_Parish_Alerts {
     public static function admin_assets($hook) {
         if ($hook !== 'toplevel_page_' . self::SLUG || !self::can_manage()) { return; }
         $base = plugin_dir_url(dirname(__DIR__) . '/church-site-controls.php');
-        wp_enqueue_style('csc-parish-alerts',$base.'assets/parish-alerts.css',array(),'0.5.0-dev1');
-        wp_enqueue_script('csc-parish-alert-admin',$base.'assets/parish-alert-admin.js',array(),'0.5.0-dev1',true);
+        wp_enqueue_style('csc-parish-alerts',$base.'assets/parish-alerts.css',array(),'0.5.0-dev2');
+        wp_enqueue_script('csc-parish-alert-admin',$base.'assets/parish-alert-admin.js',array(),'0.5.0-dev2',true);
     }
     private static function local($timestamp) {
         return wp_date('Y-m-d\TH:i',(int)$timestamp,new DateTimeZone(self::ZONE));
@@ -147,16 +187,35 @@ final class CSC_Parish_Alerts {
             'category'=>'weather','title'=>'','message'=>'','starts_at'=>$now,'expires_at'=>$now+6*HOUR_IN_SECONDS,'status'=>'draft'
         );
         if (!$row) { wp_die('Alert not found.', '', array('response'=>404)); }
+        $source = isset($_GET['source']) && is_string($_GET['source']) ? wp_unslash($_GET['source']) : '';
+        if ($id === '' && $source !== '') {
+            $candidate = CSC_Alert_Flocknote::candidate($source,$now);
+            if (!$candidate) { wp_die('Flocknote review item is unavailable.', '', array('response'=>404)); }
+            foreach ($state['records'] as $key=>$saved) {
+                if (($saved['source_guid'] ?? '') === $source) {
+                    wp_safe_redirect(add_query_arg(array('page'=>self::SLUG,'edit'=>$key),admin_url('admin.php')));
+                    exit;
+                }
+            }
+            $row['category'] = $candidate['category'];
+            $row['title'] = trim(substr($candidate['title'],strpos($candidate['title'],':')+1));
+            $row['message'] = $candidate['message'];
+            $row['expires_at'] = null;
+            $row['source_guid'] = $source;
+        }
         $url = admin_url('admin.php?page='.self::SLUG);
         ?>
         <div class="wrap csc-alert-admin">
           <h1>Parish Alerts <a class="page-title-action" href="<?php echo esc_url($url); ?>">Add New Alert</a></h1>
           <p><?php echo self::enabled() ? '<strong>Public display enabled.</strong> Published alerts appear during their scheduled window.' : '<strong>Public display OFF.</strong> Draft and preview only; publication is locked.'; ?></p>
           <?php if (isset($_GET['saved'])) : ?><div class="notice notice-success"><p>Alert changes saved.</p></div><?php endif; ?>
+          <div class="csc-alert-workspace"><section class="csc-alert-editor">
           <h2><?php echo $id === '' ? 'Create an alert' : 'Edit alert'; ?></h2>
+          <?php if ($id === '' && $source !== '') : ?><p class="notice notice-warning">Flocknote excerpt — confirm the full original message and explicitly set the expiration. Save as draft before publishing.</p><?php endif; ?>
           <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" id="csc-alert-form">
             <input type="hidden" name="action" value="csc_alert_save">
             <input type="hidden" name="id" value="<?php echo esc_attr($id); ?>">
+            <input type="hidden" name="source_guid" value="<?php echo esc_attr($row['source_guid'] ?? ''); ?>">
             <input type="hidden" name="revision" value="<?php echo esc_attr(self::revision($state)); ?>">
             <?php wp_nonce_field('csc_alert_save'); ?>
             <p><label for="csc-alert-category"><strong>Alert type</strong></label><br>
@@ -169,23 +228,38 @@ final class CSC_Parish_Alerts {
             <p><label for="csc-alert-title"><strong>Headline</strong></label><br><input class="large-text" required maxlength="240" id="csc-alert-title" name="title" value="<?php echo esc_attr($row['title']); ?>"></p>
             <p><label for="csc-alert-message"><strong>Message</strong></label><br><textarea class="large-text" required rows="4" maxlength="4000" id="csc-alert-message" name="message"><?php echo esc_textarea($row['message']); ?></textarea></p>
             <p><label for="csc-alert-start"><strong>Start showing (Central Time)</strong></label><br><input type="datetime-local" required name="start" id="csc-alert-start" value="<?php echo esc_attr(self::local($row['starts_at'])); ?>"></p>
-            <p><label for="csc-alert-expiry"><strong>Automatically expire (Central Time)</strong></label><br><input type="datetime-local" required name="expiry" id="csc-alert-expiry" value="<?php echo esc_attr(self::local($row['expires_at'])); ?>"></p>
-            <h3>Private appearance preview — not a public alert</h3>
+            <p><label for="csc-alert-expiry"><strong>Automatically expire (Central Time)</strong></label><br><input type="datetime-local" required name="expiry" id="csc-alert-expiry" value="<?php echo esc_attr($row['expires_at'] === null ? '' : self::local($row['expires_at'])); ?>"></p>
+
+            <p><button name="intent" value="draft" class="button button-secondary"><?php echo $row['status']==='publish' ? 'Save as draft (withdraw)' : 'Save draft'; ?></button>
+              <?php if (self::enabled() && !($id === '' && $source !== '')) : ?><button name="intent" value="publish" class="button button-primary">Publish alert</button><?php endif; ?></p>
+            <?php if (self::enabled()) : ?><p><label><input type="checkbox" name="confirm_publish" value="1"> I confirm this notice is accurate and may appear publicly.</label></p><?php endif; ?>
+          </form></section>
+          <section class="csc-alert-preview-panel"><h2>Private appearance preview</h2><p>Not a public alert.</p>
             <div class="csc-alert-card" id="csc-alert-preview" data-category="<?php echo esc_attr($row['category']); ?>">
               <div class="csc-alert-label"><?php echo esc_html(self::LABELS[$row['category']]); ?></div>
               <strong class="csc-alert-title"><?php echo esc_html($row['title']); ?></strong>
               <div class="csc-alert-message"><?php echo esc_html($row['message']); ?></div>
             </div>
-            <p><button name="intent" value="draft" class="button button-secondary"><?php echo $row['status']==='publish' ? 'Save as draft (withdraw)' : 'Save draft'; ?></button>
-              <?php if (self::enabled()) : ?><button name="intent" value="publish" class="button button-primary">Publish alert</button><?php endif; ?></p>
-            <?php if (self::enabled()) : ?><p><label><input type="checkbox" name="confirm_publish" value="1"> I confirm this notice is accurate and may appear publicly.</label></p><?php endif; ?>
-          </form>
+            <?php if ($id !== '' && $row['status'] === 'draft') : ?>
+              <p><a class="button" target="_blank" rel="noopener noreferrer" href="<?php echo esc_url(self::preview_url($id)); ?>">Preview saved draft on website</a></p>
+              <p>Save your changes before opening the website preview.</p>
+            <?php else : ?><p>Save a draft to preview it on the website.</p><?php endif; ?>
+          </section></div>
           <h2>Saved alerts</h2>
           <table class="widefat striped"><thead><tr><th>Headline</th><th>Type</th><th>Status</th><th>Expires (Central)</th><th>Actions</th></tr></thead><tbody>
           <?php foreach (array_reverse($state['records'],true) as $key=>$record) : ?>
             <tr><td><?php echo esc_html($record['title']); ?></td><td><?php echo esc_html(self::LABELS[$record['category']]); ?></td><td><?php echo esc_html(self::display_state($record,$now)); ?></td><td><?php echo esc_html(str_replace('T',' ',self::local($record['expires_at']))); ?></td>
               <td><a href="<?php echo esc_url(add_query_arg('edit',$key,$url)); ?>">Edit</a>
-              <?php if ($record['status']==='publish') : ?>
+              <?php if ($record['status']==='draft') : ?>
+                <a class="button" target="_blank" rel="noopener noreferrer" href="<?php echo esc_url(self::preview_url($key)); ?>">Website preview</a>
+                <form class="csc-alert-inline" method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+                  <?php wp_nonce_field('csc_alert_save'); ?>
+                  <input type="hidden" name="action" value="csc_alert_save"><input type="hidden" name="id" value="<?php echo esc_attr($key); ?>">
+                  <input type="hidden" name="revision" value="<?php echo esc_attr(self::revision($state)); ?>">
+                  <label><input type="checkbox" name="confirm_delete" value="1" required> Confirm</label>
+                  <button class="button" name="intent" value="delete">Delete draft</button>
+                </form>
+              <?php elseif ($record['status']==='publish') : ?>
                 <form class="csc-alert-inline" method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
                   <?php wp_nonce_field('csc_alert_save'); ?>
                   <input type="hidden" name="action" value="csc_alert_save"><input type="hidden" name="id" value="<?php echo esc_attr($key); ?>">
@@ -195,7 +269,7 @@ final class CSC_Parish_Alerts {
               <?php endif; ?></td></tr>
           <?php endforeach; ?>
           </tbody></table>
-          <?php CSC_Alert_Flocknote::review_panel(); ?>
+          <?php CSC_Alert_Flocknote::review_panel($state['records']); ?>
           <h2>Recent history</h2>
           <ul><?php foreach (array_slice(array_reverse($state['audit']),0,30) as $event) : ?>
               <li><?php echo esc_html(wp_date('Y-m-d H:i',$event['at'],new DateTimeZone(self::ZONE)).' — '.$event['intent'].' — '.$event['title'].' — user '.$event['actor']); ?></li>
@@ -214,10 +288,15 @@ final class CSC_Parish_Alerts {
         }
         $id = $input['id'] ?? '';
         $intent = $input['intent'] ?? '';
-        if (!is_string($id) || !in_array($intent,array('draft','publish','withdraw'),true) ||
+        if (!is_string($id) || !in_array($intent,array('draft','publish','withdraw','delete'),true) ||
             ($id !== '' && !isset($state['records'][$id]))) { wp_die('Invalid alert action.', '', array('response'=>400)); }
         $old = $id === '' ? null : $state['records'][$id];
-        if ($intent === 'withdraw') {
+        if ($intent === 'delete') {
+            if (!$old || $old['status'] !== 'draft' || ($input['confirm_delete'] ?? '') !== '1') {
+                wp_die('Only a confirmed draft deletion is allowed.', '', array('response'=>400));
+            }
+            $row = null;
+        } elseif ($intent === 'withdraw') {
             if (!$old || $old['status'] !== 'publish') { wp_die('No published alert to withdraw.'); }
             $row = $old;
             $row['status'] = 'withdrawn';
@@ -228,16 +307,33 @@ final class CSC_Parish_Alerts {
             $row = self::validate($input,time());
             if (is_wp_error($row)) { wp_die(esc_html($row->get_error_message()), '', array('response'=>400)); }
             $row['status'] = $intent;
+            if ($old && isset($old['source_guid'])) {
+                $row['source_guid'] = $old['source_guid'];
+            } elseif (!$old && !empty($input['source_guid'])) {
+                $source = $input['source_guid'];
+                if ($intent !== 'draft' || !CSC_Alert_Flocknote::candidate($source,time())) {
+                    wp_die('Save an available Flocknote excerpt as a draft first.', '', array('response'=>400));
+                }
+                foreach ($state['records'] as $saved) {
+                    if (($saved['source_guid'] ?? '') === $source) {
+                        wp_die('A draft or alert already exists for this message.', '', array('response'=>409));
+                    }
+                }
+                $row['source_guid'] = $source;
+            }
         }
         if ($id === '') { $id = wp_generate_uuid4(); }
         $next = $state;
-        $next['records'][$id] = $row;
-        $next['audit'][] = array('id'=>$id,'at'=>time(),'actor'=>get_current_user_id(),'intent'=>$intent,'title'=>$row['title'],'before'=>$old,'after'=>$row);
+        if ($intent === 'delete') { unset($next['records'][$id]); }
+        else { $next['records'][$id] = $row; }
+        $next['audit'][] = array('id'=>$id,'at'=>time(),'actor'=>get_current_user_id(),'intent'=>$intent,'title'=>$row['title'] ?? $old['title'],'before'=>$old,'after'=>$row);
         if (!self::persist($state,$next)) { wp_die('Alert was not saved; reload and try again.', '', array('response'=>409)); }
         wp_safe_redirect(add_query_arg(array('page'=>self::SLUG,'saved'=>'1'),admin_url('admin.php')));
         exit;
     }
 }
+add_action('template_redirect',array('CSC_Parish_Alerts','preview_headers'),0);
+add_action('wp_ajax_csc_alert_preview',array('CSC_Parish_Alerts','preview_ajax'));
 add_action('rest_api_init',array('CSC_Parish_Alerts','routes'));
 add_action('wp_enqueue_scripts',array('CSC_Parish_Alerts','enqueue'));
 add_action('kadence_after_header',array('CSC_Parish_Alerts','shell'),5);
