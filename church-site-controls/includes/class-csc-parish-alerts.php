@@ -146,8 +146,8 @@ final class CSC_Parish_Alerts {
     public static function enqueue() {
         if (!self::enabled() && !self::preview_requested()) { return; }
         $base = plugin_dir_url(dirname(__DIR__) . '/church-site-controls.php');
-        wp_enqueue_style('csc-parish-alerts',$base.'assets/parish-alerts.css',array(),'0.5.0-dev2');
-        wp_enqueue_script('csc-parish-alerts',$base.'assets/parish-alerts.js',array(),'0.5.0-dev2',true);
+        wp_enqueue_style('csc-parish-alerts',$base.'assets/parish-alerts.css',array(),'0.5.0-dev3');
+        wp_enqueue_script('csc-parish-alerts',$base.'assets/parish-alerts.js',array(),'0.5.0-dev3',true);
     }
     public static function shell() {
         if (!self::enabled() && !self::preview_requested()) { return; }
@@ -166,8 +166,8 @@ final class CSC_Parish_Alerts {
     public static function admin_assets($hook) {
         if ($hook !== 'toplevel_page_' . self::SLUG || !self::can_manage()) { return; }
         $base = plugin_dir_url(dirname(__DIR__) . '/church-site-controls.php');
-        wp_enqueue_style('csc-parish-alerts',$base.'assets/parish-alerts.css',array(),'0.5.0-dev2');
-        wp_enqueue_script('csc-parish-alert-admin',$base.'assets/parish-alert-admin.js',array(),'0.5.0-dev2',true);
+        wp_enqueue_style('csc-parish-alerts',$base.'assets/parish-alerts.css',array(),'0.5.0-dev3');
+        wp_enqueue_script('csc-parish-alert-admin',$base.'assets/parish-alert-admin.js',array(),'0.5.0-dev3',true);
     }
     private static function local($timestamp) {
         return wp_date('Y-m-d\TH:i',(int)$timestamp,new DateTimeZone(self::ZONE));
