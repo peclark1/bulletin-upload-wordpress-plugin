@@ -5,7 +5,6 @@
  */
 final class CSC_Alert_Flocknote {
     const OPTION = 'csc_alert_flocknote_review_v1';
-    const FEED = 'https://rss.flocknote.com/882884';
     const MAX_BYTES = 524288;
 
     public static function parse($xml) {
@@ -90,7 +89,9 @@ final class CSC_Alert_Flocknote {
         return $changed === 1;
     }
     public static function configured() {
-        return defined('CSC_ALERT_FLOCKNOTE_REVIEW_ENABLED') && CSC_ALERT_FLOCKNOTE_REVIEW_ENABLED === true;
+        return defined('CSC_ALERT_FLOCKNOTE_REVIEW_ENABLED') && CSC_ALERT_FLOCKNOTE_REVIEW_ENABLED === true &&
+            defined('CSC_ALERT_FLOCKNOTE_FEED_URL') && is_string(CSC_ALERT_FLOCKNOTE_FEED_URL) &&
+            preg_match('~^https://rss\.flocknote\.com/[0-9]+$~D', CSC_ALERT_FLOCKNOTE_FEED_URL) === 1;
     }
     public static function poll() {
         if (!CSC_Parish_Alerts::can_manage() || !self::configured()) {
@@ -98,7 +99,7 @@ final class CSC_Alert_Flocknote {
         }
         check_admin_referer('csc_alert_flocknote_poll');
         $before = self::state();
-        $response = wp_safe_remote_get(self::FEED,array('timeout'=>8,'redirection'=>0,'limit_response_size'=>self::MAX_BYTES,'sslverify'=>true));
+        $response = wp_safe_remote_get(CSC_ALERT_FLOCKNOTE_FEED_URL,array('timeout'=>8,'redirection'=>0,'limit_response_size'=>self::MAX_BYTES,'sslverify'=>true));
         if (is_wp_error($response) || wp_remote_retrieve_response_code($response) !== 200) {
             wp_die('Flocknote fetch failed. Existing alerts are unchanged.');
         }
