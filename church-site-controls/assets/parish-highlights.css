@@ -70,3 +70,17 @@
   .csc-highlight-schedule { border-radius:12px; padding:1rem .75rem; }
   .csc-highlight-services { gap:.9rem; }
 }
+
+/* Home has a full-width Cover immediately before the Highlights shortcode.
+ * Suppress only that boundary's theme/block spacing while a highlight is
+ * actually visible. Leave the original cover spacing intact otherwise.
+ * Support a bare shortcode result and a WordPress shortcode wrapper. */
+.entry-content .wp-block-cover.alignfull:has(+ .csc-parish-highlights:not([hidden])),
+.entry-content .wp-block-cover.alignfull:has(+ .wp-block-shortcode > .csc-parish-highlights:not([hidden])) {
+  margin-bottom:0 !important;
+  margin-block-end:0 !important;
+}
+.entry-content .wp-block-cover.alignfull + .wp-block-shortcode:has(> .csc-parish-highlights:not([hidden])) {
+  margin-top:0 !important;
+  margin-block-start:0 !important;
+}
