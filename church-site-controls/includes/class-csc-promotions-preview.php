@@ -46,7 +46,7 @@ final class CSC_Promotions_Preview {
         // populates this shell and rechecks local display dates on every visit.
         if (CSC_Parish_Promotions::enabled()) {
             return '<section class="csc-promotions-preview" aria-labelledby="csc-promo-heading" aria-roledescription="carousel" data-mode="managed" data-feed-url="' .
-                esc_url(rest_url('parish-promotions/v1/carousel')) . '" data-interval="7000">' .
+                esc_url(rest_url('parish-promotions/v1/carousel')) . '" data-preview-endpoint="' . esc_url(admin_url('admin-ajax.php')) . '" data-interval="7000">' .
                 '<div class="csc-promo-intro"><p class="csc-promo-eyebrow">Parish life</p><h2 id="csc-promo-heading">Featured at Our Parishes</h2></div>' .
                 '<p class="csc-promo-loading">Loading current promotions…</p><div class="csc-promo-stage"></div></section>';
         }
