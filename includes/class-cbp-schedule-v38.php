@@ -304,7 +304,9 @@ final class CBP_Schedule_V38
             );
         }
 
-        $merger = CBP_PDF_Merger::diagnostic();
+        $merger = class_exists('CBP_PDF_Merger')
+            ? CBP_PDF_Merger::diagnostic()
+            : new WP_Error('cbp_merger_unavailable', 'PDF merger is not loaded.');
         return array(
             'agent_preview' => array(
                 'server_merger_available' => ! is_wp_error($merger),
