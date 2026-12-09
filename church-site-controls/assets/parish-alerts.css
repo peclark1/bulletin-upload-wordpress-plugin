@@ -15,3 +15,13 @@
 .csc-alert-inline { display:inline; margin-left:.5rem; }
 .csc-alert-noscript { margin:0; padding:.5rem 1rem; }
 @media(max-width:600px) { .csc-alert-card { padding:.75rem 1rem; } }
+
+.csc-alert-preview-marker { padding:.45rem 1rem; background:#1d2327; color:#fff; text-align:center; font-size:.85rem; font-weight:700; letter-spacing:.04em; }
+.csc-alert-workspace { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:20px; margin:16px 0 24px; align-items:start; max-width:1500px; }
+.csc-alert-editor,.csc-alert-preview-panel { background:#fff; border:1px solid #c3c4c7; padding:16px 20px; min-width:0; }
+.csc-alert-workspace h2 { margin-top:0; }
+.csc-alert-editor .large-text { width:100%; }
+.csc-alert-admin table td { vertical-align:middle; }
+.csc-alert-admin table .button { margin:2px; }
+@media(max-width:1100px) { .csc-alert-workspace { grid-template-columns:minmax(0,1fr); } }
+@media(max-width:782px) { .csc-alert-inline { display:block; margin:.4rem 0; } .csc-alert-admin .widefat { overflow-wrap:anywhere; } }
