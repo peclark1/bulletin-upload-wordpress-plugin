@@ -35,3 +35,26 @@ Use a cache-safe live endpoint returning only active public alert data, no-store
 ## First increment
 
 Pure rule class and regression cases cover strict opt-in prefixes, valid unambiguous local times (including DST boundaries), half-open visibility window, draft/withdrawn exclusion and duplicate candidate fingerprint. No WordPress hooks or live network requests are installed in this increment. Remaining work: manual record management, audit and preview, front-end banner, feed importer, cache verification, CI and release.
+
+## Second increment (0.5.0-dev1)
+
+Manual admin screen and private live preview are implemented. Records and before/after audit history are stored together in a non-autoloaded option with optimistic revision and binary SQL compare-and-swap. Editors with both edit_pages and publish_pages can manage records on the explicitly authorized canonical production site. Public publication requires both a separate wp-config opt-in and a checked confirmation. Drafts, future, withdrawn and expired records never appear in the active feed. Explicit Central Time expiry is mandatory; the proposed maximum window is seven days.
+
+Public banner uses kadence_after_header, an empty cached shell, an anonymous no-store REST feed, safe text rendering, 30-second refresh and local expiry. On a failed or stale fetch, clear the banner. A severely incorrect device clock may suppress notices. Verify the exact Kadence header placement (including transparent header/mobile), CDN/HostGator cache behavior and real request timing. Non-JavaScript visitors receive a Flocknote reminder when public display is enabled; a staff-approved permanent weather-policy page and better independent fallback remain to be developed.
+
+Flocknote review is intentionally **manual poll only** in this development build. No WP-Cron events, outgoing emails, automatic publication or message expiry inference. Excerpts remain separate from manual alerts and are visible only to authorized staff. First check establishes a baseline; later checks consider explicitly marked new messages and suppress duplicates within six hours. Review candidates age out after two days. Test the actual feed format and credentials before enabling.
+
+Configuration (examples only; do not enable public display during private testing):
+
+```php
+define('CSC_PRODUCTION_ALERTS_ENABLED', false);
+define('CSC_ALERT_FLOCKNOTE_REVIEW_ENABLED', false);
+// Set the approved RSS URL when the review feature is authorized:
+// define('CSC_ALERT_FLOCKNOTE_FEED_URL', 'https://rss.flocknote.com/882884');
+// Set the current staff-approved HTTPS weather-policy page or PDF URL:
+// define('CSC_ALERT_WEATHER_POLICY_URL', 'https://stpeterpr.org/...'); 
+```
+
+Existing CSC production site opt-in is still required. No production flag, RSS fetch or database change has been performed by the development branch itself. Keep version suffix dev1 until regression and integration gates are satisfied. Added pure-rule and isolated WordPress-stub tests plus JS syntax checks to the existing Makefile target. The stub tests are not a WordPress deployment test. Real permission/nonces, atomic writes, rendering, scheduler and cache behavior still require testing.
+
+Next: verify CI, harden based on actual test results, add approved current weather policy, test private preview and Flocknote review after explicit installation approval. Scheduled polling and automatic publication remain separate follow-up gates.
