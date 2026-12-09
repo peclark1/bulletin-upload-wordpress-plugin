@@ -209,3 +209,41 @@
 @media (prefers-reduced-motion: reduce) {
   .csc-promotions-preview .csc-promo-slide { transition: none !important; }
 }
+
+/* Enhanced layout is isolated from legacy public carousel and archived samples. */
+.csc-promo-private-label { background:#142d4c; color:white; font-size:.8rem; font-weight:700; padding:.4rem .75rem; margin:0 auto 1rem; }
+.csc-promotions-preview[data-presentation="cards"] .csc-promo-stage {
+  display:grid; grid-template-columns:minmax(0,1fr); gap:clamp(12px,2vw,24px);
+  height:auto; overflow:visible; max-width:1270px;
+}
+.csc-promotions-preview[data-presentation="cards"] .csc-promo-stage[data-count="1"] { max-width:675px; }
+.csc-promotions-preview[data-presentation="cards"] .csc-promo-stage[data-count="2"] { grid-template-columns:repeat(2,minmax(0,1fr)); max-width:1120px; }
+.csc-promotions-preview[data-presentation="cards"] .csc-promo-stage[data-count="3"] { grid-template-columns:repeat(3,minmax(0,1fr)); }
+.csc-promotions-preview[data-presentation="cards"] .csc-promo-slide {
+  position:relative; inset:auto; transform:none; width:100%; opacity:1; visibility:visible;
+  pointer-events:auto; transition:none; padding:clamp(10px,1.5vw,20px); gap:12px;
+  box-shadow:0 6px 18px rgba(18,42,71,.10);
+}
+.csc-promotions-preview:is([data-presentation="cards"],[data-presentation="enhanced-carousel"]) .csc-promo-details { text-align:center; padding:4px 6px 0; overflow-wrap:anywhere; }
+.csc-promotions-preview .csc-promo-details .csc-promo-title {
+  color:var(--csc-promo-navy); font-size:clamp(1.15rem,2vw,1.55rem); line-height:1.25; margin:0 0 .5rem;
+}
+.csc-promotions-preview .csc-promo-when { color:#76550f; font-weight:700; margin:0 0 .3rem; font-size:1rem; }
+.csc-promotions-preview .csc-promo-where { color:var(--csc-promo-ink); font-weight:600; margin:0 0 .3rem; }
+.csc-promotions-preview .csc-promo-description { margin:.45rem 0 0; font-size:.96rem; line-height:1.5; white-space:pre-line; }
+.csc-promotions-preview:is([data-presentation="cards"],[data-presentation="enhanced-carousel"]) .csc-promo-artwork { flex:0 0 auto; aspect-ratio:4/3; min-width:0; }
+.csc-promotions-preview[data-presentation="cards"] .csc-promo-artwork { margin-top:auto; }
+.csc-promotions-preview[data-presentation="cards"] .csc-promo-actions { visibility:visible; padding-top:0; }
+.csc-promotions-preview[data-presentation="cards"] .csc-promo-actions.is-empty { display:none; }
+/* Grid overlay lets the tallest slide define the stage height, so readable
+ * descriptions and buttons never compete for the old fixed poster height. */
+.csc-promotions-preview[data-presentation="enhanced-carousel"] .csc-promo-stage { display:grid; height:auto; padding:12px 0 24px; }
+.csc-promotions-preview[data-presentation="enhanced-carousel"] .csc-promo-slide {
+  grid-area:1/1; position:relative; top:auto; bottom:auto; align-self:stretch;
+  gap:12px; margin:0; min-height:0;
+}
+.csc-promotions-preview[data-presentation="enhanced-carousel"] .csc-promo-artwork { margin-top:auto; }
+@media(max-width:760px) {
+  .csc-promotions-preview[data-presentation="cards"] .csc-promo-stage[data-count] { grid-template-columns:minmax(0,1fr); max-width:550px; }
+  .csc-promotions-preview[data-presentation="enhanced-carousel"] .csc-promo-slide { width:min(94%,550px); }
+}
