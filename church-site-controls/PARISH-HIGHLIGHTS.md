@@ -25,3 +25,18 @@ Based on the installed Parish Alerts 0.5.0-dev3 branch, not main. No changes to 
 ## Next increment: readable promotions
 
 Keep the current uncropped artwork and Weekly Events / More Information workflow. Add optional readable event date/time, location and description separate from display dates; existing promotions remain valid without new fields. Preserve both existing links, ordering, scheduled dates, staff and MCP workflows. Use static cards for 1–3 managed items, retain carousel with manual controls and reduced-motion behavior for 4+, and preserve archived design samples as staging only. Gate layout changes separately for acceptance. Test one, two, three and four or more promotions on desktop and mobile, including old records and mixed image dimensions.
+
+## Second increment: structured seasonal layout (dev2)
+
+Dev1 live private preview confirmed placement above Weekend Mass but the small text-only card did not match the approved staff mock-up. Dev2 replaces it with a viewport-wide cream seasonal band, optional gold introductory heading, prominent navy main headline, optional introduction, white rounded schedule card, gold date headings and large times with church names beneath, and a navy full-schedule button.
+
+Each schedule entry has a Central Time service date and time, location, and optional occasion label. Staff add/remove entries as needed (up to 30); services are sorted by date/time and grouped by date. Occasion text is shared within a date; inconsistent labels, duplicate services, malformed or partial entries are rejected. Dates and 12-hour times are formatted automatically. Empty schedule entries are ignored; a text-only highlight remains valid without a schedule. Existing dev1 drafts remain intact; edit the draft to add the new fields. No migration, no example Mass times seeded, no changes to publication gates or promotions.
+
+Acceptance:
+- Upgrade only Church Site Controls to dev2; leave existing shortcode in place, clear page cache.
+- Edit the test draft, set introductory heading, main title, intro, schedule heading, add three test services across two days, optionally set a real safe link and custom button label. Save draft and use Website preview. The mock-up schedule was illustrative; confirm actual service times with staff before any publication.
+- Compare desktop screenshot to the proposal. The full-width band should reach the page edges without horizontal scrolling; white inner card should align with site content. Two services on one date share a row on desktop, one service is centered; narrow phone displays stack.
+- Verify existing text-only highlight, hidden section with public display off, copied preview in incognito, and alerts/promotions behavior. Confirm no extra whitespace or horizontal scrolling when hidden.
+- Public enable remains a separate explicit approval. Subsequent increment improves promotions; weather policy strip remains part of the separate Parish Alerts work.
+
+Automated tests cover schedule validation, sorting, grouping, date/time labels, text-only backward compatibility, existing date and authorization gates, and actual JS renderer behavior with mocked DOM/fetch. Actual Kadence page geometry and mobile layout still need production private preview acceptance.
