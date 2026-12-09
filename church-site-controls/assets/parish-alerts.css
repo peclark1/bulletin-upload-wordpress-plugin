@@ -25,3 +25,27 @@
 .csc-alert-admin table .button { margin:2px; }
 @media(max-width:1100px) { .csc-alert-workspace { grid-template-columns:minmax(0,1fr); } }
 @media(max-width:782px) { .csc-alert-inline { display:block; margin:.4rem 0; } .csc-alert-admin .widefat { overflow-wrap:anywhere; } }
+
+/* Kadence transparent masthead normally overlays the next content block.
+ * Only while an alert is actually visible, restore the OUTER header to
+ * normal document flow. Never change inner sticky-row positioning, z-index,
+ * height, menu state, or saved theme options. */
+html.csc-alert-visible body #masthead.site-header {
+    position:relative !important;
+    background:#142d4c !important;
+}
+html.csc-alert-visible body #masthead .site-header-row-container-inner {
+    background-color:#142d4c !important;
+}
+#csc-parish-alerts .csc-alert-card { padding:1rem 0; }
+#csc-parish-alerts .csc-alert-inner {
+    box-sizing:border-box;
+    max-width:var(--global-content-width,1290px);
+    width:100%;
+    margin-inline:auto;
+    padding-inline:var(--global-content-edge-padding,1.5rem);
+}
+@media(max-width:600px) {
+    #csc-parish-alerts .csc-alert-card { padding:.75rem 0; }
+    #csc-parish-alerts .csc-alert-inner { padding-inline:1rem; }
+}
