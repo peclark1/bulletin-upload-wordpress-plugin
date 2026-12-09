@@ -50,3 +50,16 @@ The existing Parish Weekly Events page (3636) already includes an Advent & Chris
 - Full schedule link: https://stpeterpr.org/?page_id=3636#advent-christmas-2026
 
 Acceptance: install dev3 only; edit the draft link, save, clear cache, confirm the cream section joins the hero without a white strip, confirm the navy button leads to the intended section, and confirm mobile and incognito/no-highlight layout. Actual browser geometry remains to be verified. Public enable remains off. Existing Parish Alerts, polling and promotions remain unchanged.
+
+## Fourth increment: adaptive Parish Promotions (dev4)
+
+Dev3 Christmas highlight was published after comparison with the staff schedule; keep its existing gate, record and shortcode intact. The first promotions increment adds optional When, Where, and short description fields to existing records, shared by staff UI and MCP abilities. These are display text, not the existing inclusive publication dates; old records require no migration. Partial MCP edits retain metadata, and existing artwork and More Information / Sign Up URLs are preserved.
+
+New display is separately gated by CSC_PROMOTIONS_CARDS_ENABLED (false/unset by default). The public feed selects legacy unless that gate and existing managed mode are enabled. One to three active published promotions use static equal-height cards; four or more use a carousel with readable titles/details, the existing keyboard/swipe/pause controls and reduced-motion support. No active records hides the section. All artwork is contained, never cropped. Mobile cards stack.
+
+Acceptance:
+- Install dev4 only, keep production highlights enabled and alerts disabled. Do not add CSC_PROMOTIONS_CARDS_ENABLED yet.
+- Go to Parish Promotions > Preview new homepage layout. Private preview uses only current active published promotions, authenticated AJAX with a session-bound nonce; anonymous copied URLs fall back to the old public layout. No drafts or fabricated events in the preview. Normal visitors retain the current carousel.
+- Test 1/2/3 and 4+ cards in renderer regressions; actual live preview reflects active record count, so visual verification of other counts requires a suitable future set of real records or a separate private fixture.
+- Verify text details, artwork, existing links, scrolling, mobile, and the existing Christmas highlight. Existing records may have only a title and artwork until staff enter verified details.
+- Only after acceptance, explicitly enable CSC_PROMOTIONS_CARDS_ENABLED and clear caches. To roll back presentation, set it false and purge cache. No changes to Parish Alerts or Flocknote.
