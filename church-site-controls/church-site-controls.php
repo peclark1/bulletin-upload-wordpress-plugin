@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Church Site Controls
  * Description: Reversible Kadence appearance, menu and hero edits for authorized parish installations.
- * Version: 0.6.0-dev2
+ * Version: 0.6.0-dev3
  * Requires at least: 6.9
  * Requires PHP: 7.4
  * License: GPL-2.0-or-later
