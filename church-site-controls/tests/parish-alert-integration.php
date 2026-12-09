@@ -24,6 +24,13 @@ function wp_next_scheduled($hook) { return $GLOBALS['next_cron'] ?? false; }
 function wp_schedule_event($time,$interval,$hook) { $GLOBALS['next_cron']=$time; return true; }
 function wp_clear_scheduled_hook($hook) { unset($GLOBALS['next_cron']); }
 function nocache_headers() {}
+function check_admin_referer($action) { return true; }
+function get_current_user_id() { return 1; }
+function admin_url($path) { return 'https://stpeterpr.org/wp-admin/'.$path; }
+function add_query_arg($args,$url) { return $url.'?'.http_build_query($args); }
+function wp_safe_redirect($url) { throw new PreviewResponse(302,$url); }
+function wp_die($message,$title='',$args=array()) { throw new PreviewResponse($args['response'] ?? 500,$message); }
+function esc_html($value) { return htmlspecialchars($value,ENT_QUOTES,'UTF-8'); }
 function wp_unslash($v) { return $v; }
 function is_user_logged_in() { return $GLOBALS['logged_in'] ?? false; }
 function check_ajax_referer($action,$field,$die) { return $GLOBALS['valid_nonce'] ?? false; }
@@ -175,6 +182,29 @@ catch (PreviewResponse $e) { check($e->status===403,'bad nonce denied'); }
 $GLOBALS['valid_nonce']=true;
 try { CSC_Parish_Alerts::preview_ajax(); check(false,'must terminate'); }
 catch (PreviewResponse $e) { check($e->status===200 && $e->data['title']==='Private draft','authorized nonce returns draft'); }
+// Draft removal requires a current revision, draft status and confirmation.
+$stored=$GLOBALS['options'][CSC_Parish_Alerts::OPTION];
+$stored['records']['published-id']=$row;
+$GLOBALS['options'][CSC_Parish_Alerts::OPTION]=$stored;
+$revision=hash('sha256',serialize($stored));
+$_POST=array('id'=>$draft_id,'intent'=>'delete','revision'=>$revision);
+try { CSC_Parish_Alerts::save(); check(false,'must terminate'); }
+catch (PreviewResponse $e) { check($e->status===400,'unconfirmed deletion rejected'); }
+$_POST['confirm_delete']='1';
+$_POST['id']='published-id';
+try { CSC_Parish_Alerts::save(); check(false,'must terminate'); }
+catch (PreviewResponse $e) { check($e->status===400,'published deletion rejected'); }
+$_POST['id']=$draft_id;
+$_POST['revision']=str_repeat('0',64);
+try { CSC_Parish_Alerts::save(); check(false,'must terminate'); }
+catch (PreviewResponse $e) { check($e->status===409,'stale deletion rejected'); }
+$_POST['revision']=$revision;
+try { CSC_Parish_Alerts::save(); check(false,'must terminate'); }
+catch (PreviewResponse $e) { check($e->status===302,'confirmed draft deleted'); }
+$after=$GLOBALS['options'][CSC_Parish_Alerts::OPTION];
+check(!isset($after['records'][$draft_id]) && isset($after['records']['published-id']),'only selected draft removed');
+$last=end($after['audit']);
+check($last['intent']==='delete' && $last['before']['title']==='Private draft' && $last['after']===null,'draft deletion audit retained');
 // Existing dev1 baseline survives failed and successful checks.
 $existing=array('baseline'=>time()-3600,'seen'=>array('old'=>time()-3600),'candidates'=>array(),'last_success'=>time()-100);
 $GLOBALS['options'][CSC_Alert_Flocknote::OPTION]=$existing;
