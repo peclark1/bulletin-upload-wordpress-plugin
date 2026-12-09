@@ -40,3 +40,13 @@ Acceptance:
 - Public enable remains a separate explicit approval. Subsequent increment improves promotions; weather policy strip remains part of the separate Parish Alerts work.
 
 Automated tests cover schedule validation, sorting, grouping, date/time labels, text-only backward compatibility, existing date and authorization gates, and actual JS renderer behavior with mocked DOM/fetch. Actual Kadence page geometry and mobile layout still need production private preview acceptance.
+
+## Third increment: hero transition (dev3)
+
+Desktop and mobile-sized private previews of dev2 showed the staff-approved seasonal layout, with a small white gap above Highlights. Production Home (3498) was inspected read-only: the full-width Cover block is immediately followed by the [parish_highlights] shortcode. Dev3 removes only the adjacent cover's bottom margin when the Highlights section is visible, supporting a bare shortcode result or shortcode wrapper. No post content writes or global spacing changes. The rule is inactive when Highlights is hidden.
+
+The existing Parish Weekly Events page (3636) already includes an Advent & Christmas Schedule section with anchor advent-christmas-2026 and the complete graphic and printable PDF. For the draft use:
+- Button text: View Full Advent & Christmas Schedule
+- Full schedule link: https://stpeterpr.org/?page_id=3636#advent-christmas-2026
+
+Acceptance: install dev3 only; edit the draft link, save, clear cache, confirm the cream section joins the hero without a white strip, confirm the navy button leads to the intended section, and confirm mobile and incognito/no-highlight layout. Actual browser geometry remains to be verified. Public enable remains off. Existing Parish Alerts, polling and promotions remain unchanged.
