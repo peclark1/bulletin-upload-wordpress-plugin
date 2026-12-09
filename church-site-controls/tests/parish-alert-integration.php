@@ -5,6 +5,7 @@ define('DAY_IN_SECONDS',86400);
 define('HOUR_IN_SECONDS',3600);
 define('CSC_ALERT_WEATHER_POLICY_URL','https://stpeterpr.org/weather-policy/');
 function add_action(...$args) {}
+function add_filter(...$args) {}
 function sanitize_text_field($s) { return trim(strip_tags($s)); }
 function sanitize_textarea_field($s) { return trim(strip_tags($s)); }
 function wp_strip_all_tags($s) { return strip_tags($s); }
@@ -40,7 +41,7 @@ $GLOBALS['caps']=array('edit_pages','publish_pages');
 $now=time();
 $row=array('status'=>'publish','category'=>'weather','title'=>'Test headline','message'=>'Test content','starts_at'=>$now-30,'expires_at'=>$now+3600);
 $GLOBALS['options']=array(CSC_Parish_Alerts::OPTION=>array('records'=>array(
-    $row,array_merge($row,array('status'=>'draft','title'=>'Private draft')),
+    $row,'12345678-1234-1234-1234-123456789abc'=>array_merge($row,array('status'=>'draft','title'=>'Private draft')),
     array_merge($row,array('expires_at'=>$now-1,'starts_at'=>$now-3600)),
     array_merge($row,array('starts_at'=>$now+60)),
     array_merge($row,array('status'=>'withdrawn')),
@@ -55,6 +56,14 @@ $GLOBALS['caps']=array('edit_pages','publish_pages');
 check(!CSC_Parish_Alerts::enabled(),'public display off by default');
 check(CSC_Parish_Alerts::feed()->data['items']===array(),'disabled feed empty even with published records');
 ob_start(); CSC_Parish_Alerts::shell(); check(ob_get_clean()==='','no disabled public shell');
+$draft_id='12345678-1234-1234-1234-123456789abc';
+check(CSC_Parish_Alerts::preview_item($draft_id)['title']==='Private draft','authorized saved draft preview even when public off');
+check(CSC_Parish_Alerts::preview_item('invalid')===null,'invalid preview id rejected');
+$GLOBALS['caps']=array();
+check(CSC_Parish_Alerts::preview_item($draft_id)===null,'unauthorized draft preview rejected');
+$GLOBALS['caps']=array('edit_pages','publish_pages');
+check(!CSC_Alert_Flocknote::scheduled_enabled(),'scheduled checks off by default');
+check(CSC_Alert_Flocknote::schedules(array())[CSC_Alert_Flocknote::INTERVAL]['interval']===120,'two minute target');
 define('CSC_PRODUCTION_ALERTS_ENABLED',true);
 $response=CSC_Parish_Alerts::feed();
 check(count($response->data['items'])===2,'only active published items');
@@ -78,6 +87,7 @@ $rows=CSC_Alert_Flocknote::parse($xml);
 check(!is_wp_error($rows) && count($rows)===1,'valid RSS parsed');
 $state=CSC_Alert_Flocknote::advance(array(),$rows,$baseline);
 check(count($state['seen'])===1 && !$state['candidates'],'first fetch baselines only');
+check($state['last_attempt']===$baseline && $state['last_error']==='','successful poll diagnostics');
 $make=static function($guid,$category,$title,$message,$time) {
     return array('guid'=>hash('sha256',$guid),'category'=>$category,'title'=>$title,'message'=>$message,'published'=>$time);
 };
@@ -91,6 +101,21 @@ $poll=array(
 );
 $state=CSC_Alert_Flocknote::advance($state,$poll,$baseline+120);
 check(count($state['candidates'])===1,'new marked notice only, duplicate/ordinary/old/future filtered');
+define('CSC_ALERT_FLOCKNOTE_REVIEW_ENABLED',true);
+define('CSC_ALERT_FLOCKNOTE_FEED_URL','https://rss.flocknote.com/12345');
+$GLOBALS['options'][CSC_Alert_Flocknote::OPTION]=$state;
+$guid=hash('sha256','new1');
+check(CSC_Alert_Flocknote::candidate($guid,$baseline+120)['title']==='WEATHER ALERT: Snow','eligible source can prefill a draft');
+check(CSC_Alert_Flocknote::candidate($guid,$baseline+3*DAY_IN_SECONDS)===null,'expired source cannot prefill');
+$GLOBALS['caps']=array();
+check(CSC_Alert_Flocknote::candidate($guid,$baseline+120)===null,'private review source permission');
+$GLOBALS['caps']=array('edit_pages','publish_pages');
+check(!CSC_Alert_Flocknote::scheduled_enabled(),'review enabled does not enable scheduling');
+define('CSC_ALERT_FLOCKNOTE_SCHEDULE_ENABLED',true);
+check(CSC_Alert_Flocknote::scheduled_enabled(),'explicit schedule opt-in');
+$GLOBALS['site']='https://stpeterpr.org/design-demo';
+check(!CSC_Alert_Flocknote::scheduled_enabled(),'schedule refused on wrong site');
+$GLOBALS['site']=CSC_Controls::LIVE_SITE;
 $state=CSC_Alert_Flocknote::advance($state,$poll,$baseline+180);
 check(count($state['candidates'])===1,'repeat GUID does not duplicate');
 $state=CSC_Alert_Flocknote::advance($state,$poll,$baseline+3*DAY_IN_SECONDS);
