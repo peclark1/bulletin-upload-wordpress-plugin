@@ -45,6 +45,22 @@ On WordPress 6.9+ the plugin registers public Abilities API actions that an auth
 
 Mutation abilities require the revision token returned by `get-review`; stale edits are rejected if the browser review changed in the meantime. These abilities only edit the pending review transient. They **cannot approve the review or publish a bulletin**, so the existing human approval/publish guardrails remain in place.
 
+## Agent-assisted private preview (test79)
+
+The agent can prepare a single weekly PDF without placing it in the public media library:
+
+1. Read `parser-status` and check `agent_preview.server_merger_available`.
+2. Call `probe-bulletin-source` with the attachment's short-lived signed HTTPS download URL and exact byte count. The probe streams to a private job, verifies the size and PDF header, returns SHA-256, and removes the job.
+3. Call `prepare-bulletin-preview` with the same fresh URL and byte count, the bulletin date, original filename and probed SHA-256. This re-fetches and checks the source, assembles front cover + weekly PDF + back cover with the existing server merger, then creates a private pending preview for the authenticated administrator.
+4. Read `parser-status` again and run `run-current-preview-extraction` with the assembled preview's SHA-256. Review and correct the result using the existing review abilities.
+5. A human must still inspect the assembled PDF, approve the extracted information and publish in WordPress.
+
+The source URL is restricted to the OpenAI signed attachment-download host/path format, TLS verification is enabled, redirects are forbidden, and the source must be at most 20 MiB. URLs are not persisted in preview records. The preview path is create-only: an identical source for the same pending date is reused, and a different pending preview or review is not replaced. This first implementation does not automatically detect revised PDFs after publication or accept multiple attachments/inserts.
+
+**Host prerequisite:** PHP must be able to execute qpdf or pdfunite. The existing browser pdf-lib workflow remains available unchanged in its assembly method. The agent path cannot invoke that browser fallback; if neither server utility is available, the probe can still verify transfer, but preview assembly returns an error without changing pending state. An administrator may configure an installed, trusted account-local executable in wp-config.php with `CBP_QPDF_PATH` or `CBP_PDFUNITE_PATH`. Do not configure an unverified executable.
+
+Before enabling this on production, install the test build on staging, probe a fresh real attachment URL, compare its hash with the original file, verify server merger availability, assemble a representative bulletin, compare page order/rendering and parser output to a browser-built preview, and test pending-work refusal and failure cleanup. Run `php tests/test-agent-preview.php` for mocked boundary tests; they do not demonstrate actual network transfer or PDF fidelity.
+
 ## Approved weekly history and navigation
 
 Approved website information is stored in a dedicated WordPress table named
