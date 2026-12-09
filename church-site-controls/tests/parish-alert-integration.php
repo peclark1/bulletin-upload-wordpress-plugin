@@ -14,9 +14,48 @@ function home_url() { return 'https://stpeterpr.org'; }
 function get_template() { return $GLOBALS['theme']; }
 function current_user_can($cap) { return in_array($cap,$GLOBALS['caps'],true); }
 function get_option($key,$default=false) { return $GLOBALS['options'][$key] ?? $default; }
+function maybe_serialize($v) { return serialize($v); }
+function wp_cache_delete(...$args) {}
+function sanitize_key($v) { return preg_replace('/[^a-z0-9_-]/','',strtolower($v)); }
+function wp_safe_remote_get($url,$args) { $GLOBALS['fetches']++; return $GLOBALS['http_response']; }
+function wp_remote_retrieve_response_code($r) { return $r['status']; }
+function wp_remote_retrieve_body($r) { return $r['body']; }
+function wp_next_scheduled($hook) { return $GLOBALS['next_cron'] ?? false; }
+function wp_schedule_event($time,$interval,$hook) { $GLOBALS['next_cron']=$time; return true; }
+function wp_clear_scheduled_hook($hook) { unset($GLOBALS['next_cron']); }
+function nocache_headers() {}
+function wp_unslash($v) { return $v; }
+function is_user_logged_in() { return $GLOBALS['logged_in'] ?? false; }
+function check_ajax_referer($action,$field,$die) { return $GLOBALS['valid_nonce'] ?? false; }
+class PreviewResponse extends Exception {
+    public $status,$data;
+    function __construct($status,$data) { $this->status=$status; $this->data=$data; }
+}
+function wp_send_json_error($data,$status) { throw new PreviewResponse($status,$data); }
+function wp_send_json_success($data) { throw new PreviewResponse(200,$data); }
+class TestDB {
+    public $options='wp_options';
+    function prepare($sql,...$args) { return array($sql,$args); }
+    function query($prepared) {
+        list($sql,$args)=$prepared;
+        if (strpos($sql,'INSERT IGNORE')===0) {
+            list($key,$value)=$args;
+            if (isset($GLOBALS['options'][$key])) return 0;
+        } else {
+            list($value,$key,$before)=$args;
+            if (!isset($GLOBALS['options'][$key]) || serialize($GLOBALS['options'][$key])!==$before) return 0;
+            if ($before===$value) return 0;
+        }
+        $GLOBALS['options'][$key]=unserialize($value);
+        return 1;
+    }
+}
+$GLOBALS['wpdb']=new TestDB();
+$GLOBALS['fetches']=0;
 class WP_Error {
-    private $message;
-    function __construct($code,$message) { $this->message=$message; }
+    private $message,$code;
+    function __construct($code,$message) { $this->message=$message; $this->code=$code; }
+    function get_error_code() { return $this->code; }
     function get_error_message() { return $this->message; }
 }
 function is_wp_error($v) { return $v instanceof WP_Error; }
@@ -123,4 +162,38 @@ check(count($state['candidates'])===0,'old candidates expire without replay');
 foreach (array('<broken','<!DOCTYPE rss [<!ENTITY x SYSTEM "file:///etc/passwd">]><rss/>','<rss><channel><item><title>No GUID</title></item></channel></rss>') as $invalid) {
     check(is_wp_error(CSC_Alert_Flocknote::parse($invalid)),'invalid or unsafe RSS refused');
 }
+// Real AJAX callback guards (stubbed WordPress transport).
+$_POST=array('id'=>$draft_id,'nonce'=>'dummy');
+$GLOBALS['logged_in']=false;
+$GLOBALS['valid_nonce']=true;
+try { CSC_Parish_Alerts::preview_ajax(); check(false,'must terminate'); }
+catch (PreviewResponse $e) { check($e->status===403,'anonymous preview denied'); }
+$GLOBALS['logged_in']=true;
+$GLOBALS['valid_nonce']=false;
+try { CSC_Parish_Alerts::preview_ajax(); check(false,'must terminate'); }
+catch (PreviewResponse $e) { check($e->status===403,'bad nonce denied'); }
+$GLOBALS['valid_nonce']=true;
+try { CSC_Parish_Alerts::preview_ajax(); check(false,'must terminate'); }
+catch (PreviewResponse $e) { check($e->status===200 && $e->data['title']==='Private draft','authorized nonce returns draft'); }
+// Existing dev1 baseline survives failed and successful checks.
+$existing=array('baseline'=>time()-3600,'seen'=>array('old'=>time()-3600),'candidates'=>array(),'last_success'=>time()-100);
+$GLOBALS['options'][CSC_Alert_Flocknote::OPTION]=$existing;
+$GLOBALS['http_response']=new WP_Error('http_request_not_executed','blocked URL');
+check(is_wp_error(CSC_Alert_Flocknote::poll_once()),'blocked request reported');
+$failed=$GLOBALS['options'][CSC_Alert_Flocknote::OPTION];
+check($failed['baseline']===$existing['baseline'] && $failed['last_success']===$existing['last_success'],'failed poll preserves baseline and last success');
+check(strpos($failed['last_error'],'allowlist')!==false,'actionable blocked HTTP diagnostic');
+check(is_wp_error(CSC_Alert_Flocknote::poll_once()) && $GLOBALS['fetches']===1,'immediate duplicate fetch refused');
+$GLOBALS['options'][CSC_Alert_Flocknote::OPTION]['last_attempt']=time()-30;
+$GLOBALS['http_response']=array('status'=>200,'body'=>'<rss><channel><item><guid>fresh</guid><title>PARISH ALERT: New</title><description>Notice</description><pubDate>'.gmdate('D, d M Y H:i:s').' +0000</pubDate></item></channel></rss>');
+check(CSC_Alert_Flocknote::poll_once()===true,'successful check after failure');
+$updated=$GLOBALS['options'][CSC_Alert_Flocknote::OPTION];
+check($updated['baseline']===$existing['baseline'] && $updated['last_error']==='' && count($updated['candidates'])===1,'recovery preserves baseline and imports new review candidate');
+$GLOBALS['caps']=array('manage_options');
+CSC_Alert_Flocknote::reconcile_schedule();
+$next=$GLOBALS['next_cron'];
+CSC_Alert_Flocknote::reconcile_schedule();
+check($next===$GLOBALS['next_cron'],'schedule reconciliation idempotent');
+CSC_Alert_Flocknote::deactivate();
+check(empty($GLOBALS['next_cron']),'deactivation clears schedule');
 echo "Manual alerts and Flocknote review tests passed.\n";
