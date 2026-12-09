@@ -38,12 +38,17 @@ final class CSC_Parish_Alerts {
     private static function persist($before, $after) {
         global $wpdb;
         if (get_option(self::OPTION, null) === null) {
-            return self::empty_state() === $before && add_option(self::OPTION, $after, '', false);
-        }
-        $changed = $wpdb->query($wpdb->prepare(
+            if (self::empty_state() !== $before) { return false; }
+            $changed = $wpdb->query($wpdb->prepare(
+                "INSERT IGNORE INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s,%s,'no')",
+                self::OPTION, maybe_serialize($after)
+            ));
+        } else {
+            $changed = $wpdb->query($wpdb->prepare(
             "UPDATE {$wpdb->options} SET option_value = %s WHERE option_name = %s AND BINARY option_value = BINARY %s",
-            maybe_serialize($after), self::OPTION, maybe_serialize($before)
-        ));
+                maybe_serialize($after), self::OPTION, maybe_serialize($before)
+            ));
+        }
         wp_cache_delete(self::OPTION, 'options');
         wp_cache_delete('alloptions', 'options');
         wp_cache_delete('notoptions', 'options');
@@ -90,7 +95,7 @@ final class CSC_Parish_Alerts {
         });
         $policy = defined('CSC_ALERT_WEATHER_POLICY_URL') ? (string) CSC_ALERT_WEATHER_POLICY_URL : '';
         // A policy URL is explicitly configured only after staff confirm the current policy.
-        if (!wp_http_validate_url($policy) || wp_parse_url($policy, PHP_URL_SCHEME) !== 'https' ||
+        if (wp_parse_url($policy, PHP_URL_SCHEME) !== 'https' ||
             wp_parse_url($policy, PHP_URL_HOST) !== wp_parse_url(home_url(), PHP_URL_HOST)) { $policy = ''; }
         $response = new WP_REST_Response(array('server_time'=>$now,'items'=>$items,'policy_url'=>$policy),200);
         $response->header('Cache-Control','no-store, no-cache, must-revalidate, max-age=0');
