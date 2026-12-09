@@ -27,6 +27,35 @@ final class CSC_Parish_Promotions {
                 (defined('CSC_PRODUCTION_PROMOTIONS_ENABLED') && CSC_PRODUCTION_PROMOTIONS_ENABLED === true));
     }
 
+    // New presentation is independent of existing managed promotion mode.
+    public static function enhanced_enabled() {
+        return self::enabled() && defined('CSC_PROMOTIONS_CARDS_ENABLED') && CSC_PROMOTIONS_CARDS_ENABLED === true;
+    }
+
+    public static function preview_requested() {
+        return self::on_authorized_site() && isset($_GET['csc_promo_preview']) && $_GET['csc_promo_preview'] === '1';
+    }
+
+    public static function preview_headers() {
+        if (!self::preview_requested()) { return; }
+        if (!defined('DONOTCACHEPAGE')) { define('DONOTCACHEPAGE', true); }
+        nocache_headers();
+        header('Cache-Control: private, no-store, max-age=0');
+    }
+
+    public static function preview_ajax() {
+        nocache_headers();
+        header('Cache-Control: private, no-store, max-age=0');
+        if (!self::enabled() || !is_user_logged_in() || !current_user_can('edit_pages') ||
+            !check_ajax_referer('csc_promo_layout_preview','nonce',false)) {
+            wp_send_json_error(array('message'=>'Preview access denied.'),403);
+        }
+        // Preview only currently public records; no draft or historic data.
+        $feed = self::public_feed();
+        $feed['presentation'] = 'cards';
+        wp_send_json_success($feed);
+    }
+
     public static function register_type() {
         if (!self::on_authorized_site()) { return; }
         register_post_type(self::TYPE, array(
@@ -88,6 +117,9 @@ final class CSC_Parish_Promotions {
             'status' => $post->post_status,
             'image_id' => (int) self::meta($id, 'image_id'),
             'alt' => self::meta($id, 'alt'),
+            'event_when' => self::meta($id, 'event_when'),
+            'event_where' => self::meta($id, 'event_where'),
+            'description' => self::meta($id, 'description'),
             'start' => self::meta($id, 'start'),
             'end' => self::meta($id, 'end'),
             'info_url' => self::meta($id, 'info_url'),
@@ -142,6 +174,9 @@ final class CSC_Parish_Promotions {
         return array(
             'title' => $row['title'],
             'image' => $image,
+            'event_when' => $demo ? '' : ($row['event_when'] ?? ''),
+            'event_where' => $demo ? '' : ($row['event_where'] ?? ''),
+            'description' => $demo ? '' : ($row['description'] ?? ''),
             'info_url' => $demo ? '' : $row['info_url'],
             'info_label' => $row['info_label'],
             'signup_url' => $demo ? '' : $row['signup_url'],
@@ -166,7 +201,7 @@ final class CSC_Parish_Promotions {
             $item = self::public_item($row, $demo);
             if ($item) { $items[] = $item; }
         }
-        return array('mode' => $demo ? 'demo' : 'managed', 'items' => $items);
+        return array('mode' => $demo ? 'demo' : 'managed', 'items' => $items, 'presentation' => self::enhanced_enabled() ? 'cards' : 'legacy');
     }
 
     public static function rest_routes() {
@@ -219,7 +254,7 @@ final class CSC_Parish_Promotions {
             'id' => 0, 'title' => '', 'status' => 'draft', 'image_id' => 0, 'alt' => '',
             'start' => '', 'end' => '', 'info_url' => '', 'info_label' => 'More Information',
             'signup_url' => '', 'signup_label' => 'Sign Up', 'sort' => 100,
-            'modified_gmt' => '',
+            'modified_gmt' => '', 'event_when'=>'', 'event_where'=>'', 'description'=>'',
         );
         $base = admin_url('admin.php?page=' . self::MENU_SLUG);
         $today = wp_date('Y-m-d');
@@ -234,6 +269,11 @@ final class CSC_Parish_Promotions {
           <a href="<?php echo esc_url($base); ?>" class="page-title-action csc-promo-add-new">Add New Promotion</a>
           <hr class="wp-header-end">
           <p>Manage the featured posters above Quick Links on the homepage. Artwork appears exactly as uploaded; the buttons are displayed below it.</p>
+          <?php if (self::enabled()) : ?>
+            <p><strong>New card layout:</strong> <?php echo self::enhanced_enabled() ? 'Public display enabled.' : 'Private preview only; visitors still see the existing carousel.'; ?>
+              <a class="button" target="_blank" rel="noopener" href="<?php echo esc_url(add_query_arg('csc_promo_preview','1',home_url('/')).'#csc-promo-nonce='.rawurlencode(wp_create_nonce('csc_promo_layout_preview'))); ?>">Preview new homepage layout</a>
+            </p>
+          <?php endif; ?>
           <?php if ($notice === 'created' && $saved_post) : ?>
             <div class="notice notice-success is-dismissible csc-promo-success" role="status">
               <p><strong><?php echo esc_html($saved_post->post_title); ?></strong> was saved as a new promotion.
@@ -281,6 +321,12 @@ final class CSC_Parish_Promotions {
                 <p><label for="csc-title"><strong>Event or promotion title *</strong></label>
                   <input required class="large-text" id="csc-title" name="title" maxlength="160"
                          value="<?php echo esc_attr($row['title']); ?>"></p>
+                <fieldset><legend><strong>Readable event details (optional)</strong></legend>
+                  <p class="description">Shown with the flyer in the new layout. Use the event's actual date and time, not its display dates. Existing promotions can leave these blank.</p>
+                  <p><label for="csc-event-when">When</label><input class="large-text" id="csc-event-when" name="event_when" maxlength="160" placeholder="Wednesday, December 16 at 5:30 PM" value="<?php echo esc_attr($row['event_when']); ?>"></p>
+                  <p><label for="csc-event-where">Where</label><input class="large-text" id="csc-event-where" name="event_where" maxlength="160" placeholder="St. Peter's" value="<?php echo esc_attr($row['event_where']); ?>"></p>
+                  <p><label for="csc-description">Short description</label><textarea class="large-text" id="csc-description" name="description" rows="3" maxlength="600"><?php echo esc_textarea($row['description']); ?></textarea></p>
+                </fieldset>
                 <div class="csc-promo-image-field">
                   <label for="csc-image-id"><strong>Promotional graphic *</strong></label>
                   <input type="hidden" id="csc-image-id" name="image_id" value="<?php echo esc_attr((string) $row['image_id']); ?>">
@@ -444,6 +490,16 @@ final class CSC_Parish_Promotions {
         if (is_wp_error($info)) { return $info; }
         if (is_wp_error($signup)) { return $signup; }
         if ($sort === false || $sort < 0 || $sort > 999) { return new WP_Error('csc_promotion_save', 'Display order must be between 0 and 999.', array('status' => 400)); }
+        $details = array(
+            'event_when'=>sanitize_text_field($v('event_when')),
+            'event_where'=>sanitize_text_field($v('event_where')),
+            'description'=>sanitize_textarea_field($v('description')),
+        );
+        foreach (array('event_when'=>160,'event_where'=>160,'description'=>600) as $field=>$limit) {
+            if (strlen($details[$field])>$limit) {
+                return new WP_Error('csc_promotion_save','Event details exceed the allowed length.',array('status'=>400));
+            }
+        }
         $meta = array(
             'image_id' => $image_id,
             'alt' => sanitize_textarea_field($v('alt')),
@@ -453,7 +509,7 @@ final class CSC_Parish_Promotions {
             'info_label' => sanitize_text_field($v('info_label')) ?: 'More Information',
             'signup_label' => sanitize_text_field($v('signup_label')) ?: 'Sign Up',
             'sort' => $sort,
-        );
+        ) + $details;
         $data = array('post_type' => self::TYPE, 'post_title' => $title, 'post_status' => $status, 'meta_input' => array());
         foreach ($meta as $key => $value) { $data['meta_input'][self::META_PREFIX . $key] = $value; }
         if ($id) { $data['ID'] = $id; }
@@ -496,3 +552,5 @@ add_action('admin_menu', array('CSC_Parish_Promotions', 'admin_menu'));
 add_action('admin_enqueue_scripts', array('CSC_Parish_Promotions', 'admin_assets'));
 add_action('admin_post_csc_promotion_save', array('CSC_Parish_Promotions', 'save'));
 add_action('admin_post_csc_promotion_mode', array('CSC_Parish_Promotions', 'set_mode'));
+add_action('template_redirect', array('CSC_Parish_Promotions','preview_headers'),0);
+add_action('wp_ajax_csc_promo_layout_preview', array('CSC_Parish_Promotions','preview_ajax'));

@@ -35,6 +35,7 @@ function wp_attachment_is_image($id) { return in_array($id, $GLOBALS['available_
 function esc_attr($value) { return htmlspecialchars((string)$value, ENT_QUOTES, 'UTF-8'); }
 function esc_html($value) { return htmlspecialchars((string)$value, ENT_QUOTES, 'UTF-8'); }
 function esc_url($value) { return htmlspecialchars((string)$value, ENT_QUOTES, 'UTF-8'); }
+function admin_url($path) { return CSC_Controls::SITE . '/wp-admin/' . $path; }
 function rest_url($path) { return CSC_Controls::SITE . '/wp-json/' . $path; }
 function get_option($key, $default = false) { return $GLOBALS['test_live'] ?? $default; }
 function wp_get_attachment_image($id, $size, $icon, $attrs) {
