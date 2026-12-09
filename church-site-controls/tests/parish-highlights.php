@@ -37,6 +37,53 @@ foreach (array('javascript:alert(1)','http://example.org','//example.org','https
     check(is_wp_error(CSC_Parish_Highlights::validate(array_replace($input,array('url'=>$url)))),'unsafe link');
 }
 check(is_wp_error(CSC_Parish_Highlights::validate(array_replace($input,array('title'=>array('bad'))))),'reject array');
+// Structured schedule: legacy rows stay readable, with no automatic migration.
+$legacy=CSC_Parish_Highlights::display_item($input);
+check($legacy['groups']===array() && $legacy['message']===$input['message'],'legacy text-only record');
+$service=function($date,$occasion,$time,$location) {
+    return array('date'=>$date,'occasion'=>$occasion,'time'=>$time,'location'=>$location);
+};
+$structured=array_replace($input,array(
+    'title'=>'Advent & Christmas','eyebrow'=>'Celebrate the Season With Us','message'=>'',
+    'schedule_title'=>'Christmas Mass Schedule','button_label'=>'View Full Advent & Christmas Schedule',
+    'schedule'=>array(
+        $service('2026-12-25','Christmas Day','09:00',"St. Peter's"),
+        $service('2026-12-24','','20:00',"St. Mary's"),
+        $service('2026-12-24','Christmas Eve','16:00',"St. Peter's"),
+        $service('','','','')
+    )
+));
+$valid=CSC_Parish_Highlights::validate($structured);
+check(!is_wp_error($valid),'structured schedule without intro');
+check(count($valid['schedule'])===3,'skip empty row');
+check($valid['schedule'][0]['time']==='16:00' && $valid['schedule'][1]['time']==='20:00','chronological sort');
+check($valid['schedule'][1]['occasion']==='Christmas Eve','same day occasion inherited');
+$display=CSC_Parish_Highlights::display_item($valid);
+check(count($display['groups'])===2,'group by date');
+check($display['groups'][0]['label']==='Thursday, December 24','derived weekday');
+check($display['groups'][0]['services'][0]['time']==='4:00 PM','twelve hour format');
+check($display['groups'][0]['services'][1]['location']==="St. Mary's",'correct location');
+check($display['groups'][1]['services'][0]['time']==='9:00 AM','morning format');
+check($display['eyebrow']===$structured['eyebrow'] && $display['button_label']===$structured['button_label'],'custom labels');
+check(!array_key_exists('schedule',$display) && !array_key_exists('start',$display),'only display fields');
+$badRows=array(
+    array($service('2026-02-30','','16:00','Church')),
+    array($service('2026-12-24','','24:00','Church')),
+    array($service('2026-12-24','','16:00','')),
+    array($service('2026-12-24','Only occasion','','')),
+    array($service('2026-12-24','Eve','16:00','Church'),$service('2026-12-24','Different','20:00','Church')),
+    array($service('2026-12-24','','16:00','Church'),$service('2026-12-24','','16:00','Church')),
+    array_fill(0,31,$service('','','','')),
+    array('not a row'),
+    'not an array'
+);
+foreach ($badRows as $bad) {
+    check(is_wp_error(CSC_Parish_Highlights::validate(array_replace($structured,array('schedule'=>$bad)))),'reject invalid schedule');
+}
+check(is_wp_error(CSC_Parish_Highlights::validate(array_replace($structured,array('schedule_title'=>'')))),'schedule heading required');
+check(is_wp_error(CSC_Parish_Highlights::validate(array_replace($structured,array('schedule'=>array())))),'empty content rejected');
+check(!is_wp_error(CSC_Parish_Highlights::validate(array_replace($input,array('schedule'=>array())))),'simple text supported');
+
 $row['status']='publish'; $row['updated_by']=77;
 check(!CSC_Parish_Highlights::active($row,'2026-12-09'),'not started');
 check(CSC_Parish_Highlights::active($row,'2026-12-10'),'inclusive start');
