@@ -53,6 +53,49 @@ final class CSC_Parish_Highlights {
     public static function today($now = null) {
         return (new DateTimeImmutable('@'.($now ?? time())))->setTimezone(new DateTimeZone(self::ZONE))->format('Y-m-d');
     }
+    // Each service has an explicit date, local time and location. Date and
+    // time presentation is derived rather than asking staff to format text.
+    public static function validate_schedule($rows) {
+        if (!is_array($rows) || count($rows)>30) {
+            return new WP_Error('csc_highlight_schedule','Use at most 30 schedule entries.');
+        }
+        $clean = array();
+        $labels = array();
+        $seen = array();
+        foreach ($rows as $row) {
+            if (!is_array($row)) { return new WP_Error('csc_highlight_schedule','Invalid schedule entry.'); }
+            foreach (array('date','occasion','time','location') as $key) {
+                if (!isset($row[$key]) || !is_string($row[$key])) {
+                    return new WP_Error('csc_highlight_schedule','Invalid schedule entry.');
+                }
+            }
+            $date = trim($row['date']);
+            $time = trim($row['time']);
+            $occasion = sanitize_text_field($row['occasion']);
+            $location = sanitize_text_field($row['location']);
+            if ($date === '' && $time === '' && $occasion === '' && $location === '') { continue; }
+            if (!self::valid_date($date) || !preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/D',$time) ||
+                $location === '' || strlen($location)>160 || strlen($occasion)>100) {
+                return new WP_Error('csc_highlight_schedule','Every schedule entry needs a valid date, time and location. Occasion is optional.');
+            }
+            if ($occasion !== '') {
+                if (isset($labels[$date]) && $labels[$date] !== $occasion) {
+                    return new WP_Error('csc_highlight_schedule','Use the same occasion for entries on the same date, or leave it blank.');
+                }
+                $labels[$date] = $occasion;
+            }
+            $key = $date.'|'.$time.'|'.$location;
+            if (isset($seen[$key])) { return new WP_Error('csc_highlight_schedule','Remove duplicate schedule entries.'); }
+            $seen[$key] = true;
+            $clean[] = array('date'=>$date,'occasion'=>$occasion,'time'=>$time,'location'=>$location);
+        }
+        foreach ($clean as &$row) { $row['occasion'] = $labels[$row['date']] ?? ''; }
+        unset($row);
+        usort($clean,static function($a,$b) {
+            return strcmp($a['date'],$b['date']) ?: strcmp($a['time'],$b['time']) ?: strcmp($a['location'],$b['location']);
+        });
+        return $clean;
+    }
     public static function validate($input) {
         foreach (array('title','message','start','end','url') as $key) {
             if (!isset($input[$key]) || !is_string($input[$key])) {
@@ -61,8 +104,8 @@ final class CSC_Parish_Highlights {
         }
         $title = sanitize_text_field($input['title']);
         $message = sanitize_textarea_field($input['message']);
-        if ($title === '' || strlen($title)>160 || $message === '' || strlen($message)>2400) {
-            return new WP_Error('csc_highlight_text','Enter a title (up to 160 bytes) and text (up to 2400 bytes).');
+        if ($title === '' || strlen($title)>160 || strlen($message)>2400) {
+            return new WP_Error('csc_highlight_text','Enter a title (up to 160 bytes) and optional introduction (up to 2400 bytes).');
         }
         if (!self::valid_date($input['start']) || !self::valid_date($input['end']) || $input['start'] > $input['end']) {
             return new WP_Error('csc_highlight_dates','Enter valid inclusive start and end dates.');
@@ -76,16 +119,49 @@ final class CSC_Parish_Highlights {
                 return new WP_Error('csc_highlight_url','Enter a complete HTTPS link to the full schedule, or leave it blank.');
             }
         }
-        return array('title'=>$title,'message'=>$message,'start'=>$input['start'],'end'=>$input['end'],'url'=>$url);
+        $extra = array();
+        foreach (array('eyebrow'=>100,'schedule_title'=>160,'button_label'=>100) as $key=>$limit) {
+            $value = $input[$key] ?? '';
+            if (!is_string($value) || strlen(sanitize_text_field($value))>$limit) {
+                return new WP_Error('csc_highlight_text','A heading or button label is too long or invalid.');
+            }
+            $extra[$key] = sanitize_text_field($value);
+        }
+        $schedule = self::validate_schedule($input['schedule'] ?? array());
+        if (is_wp_error($schedule)) { return $schedule; }
+        if (!$schedule && $message === '') {
+            return new WP_Error('csc_highlight_text','Enter an introduction or at least one schedule entry.');
+        }
+        if ($schedule && $extra['schedule_title'] === '') {
+            return new WP_Error('csc_highlight_schedule','Enter a heading for the schedule card.');
+        }
+        $extra['schedule'] = $schedule;
+        return array_merge(array('title'=>$title,'message'=>$message,'start'=>$input['start'],'end'=>$input['end'],'url'=>$url),$extra);
     }
     public static function active($row,$today) {
         return is_array($row) && ($row['status'] ?? '') === 'publish' &&
             self::valid_date($row['start'] ?? null) && self::valid_date($row['end'] ?? null) &&
             $row['start'] <= $today && $today <= $row['end'];
     }
+    // Legacy dev1 text-only records continue to work without a migration.
+    public static function display_item($row) {
+        $groups = array();
+        foreach (($row['schedule'] ?? array()) as $service) {
+            $date = $service['date'];
+            if (!isset($groups[$date])) {
+                $dt = DateTimeImmutable::createFromFormat('!Y-m-d',$date,new DateTimeZone(self::ZONE));
+                $groups[$date] = array('date'=>$date,'label'=>$dt->format('l, F j'),'occasion'=>$service['occasion'],'services'=>array());
+            }
+            $dt = DateTimeImmutable::createFromFormat('!H:i',$service['time'],new DateTimeZone(self::ZONE));
+            $groups[$date]['services'][] = array('time'=>$dt->format('g:i A'),'location'=>$service['location']);
+        }
+        return array('title'=>$row['title'],'message'=>$row['message'],'url'=>$row['url'],
+            'eyebrow'=>$row['eyebrow'] ?? '', 'schedule_title'=>$row['schedule_title'] ?? '',
+            'button_label'=>$row['button_label'] ?? '', 'groups'=>array_values($groups));
+    }
     public static function public_item($row) {
         $expiry = (new DateTimeImmutable($row['end'].' 00:00:00',new DateTimeZone(self::ZONE)))->modify('+1 day')->getTimestamp();
-        return array('title'=>$row['title'],'message'=>$row['message'],'url'=>$row['url'],'expires_at'=>$expiry);
+        return array_merge(self::display_item($row),array('expires_at'=>$expiry));
     }
     public static function items($state,$now) {
         $items = array();
@@ -125,7 +201,7 @@ final class CSC_Parish_Highlights {
         $state = self::state();
         $row = !is_wp_error($state) ? ($state[$id] ?? null) : null;
         if (!$row || $row['status'] !== 'draft') { wp_send_json_error(array('message'=>'Draft not found.'),404); }
-        wp_send_json_success(array_intersect_key($row,array_flip(array('title','message','url'))));
+        wp_send_json_success(self::display_item($row));
     }
     private static function preview_url($id) {
         return add_query_arg('csc_highlight_preview','1',home_url('/')).'#csc-highlight-preview='.rawurlencode($id).
@@ -150,6 +226,25 @@ final class CSC_Parish_Highlights {
         if (!self::can_manage()) { return; }
         add_menu_page('Parish Highlights','Parish Highlights','publish_pages',self::SLUG,array(__CLASS__,'screen'),'dashicons-megaphone',28);
     }
+    public static function admin_assets($hook) {
+        if ($hook !== 'toplevel_page_'.self::SLUG || !self::can_manage()) { return; }
+        $base = plugin_dir_url(dirname(__DIR__).'/church-site-controls.php');
+        wp_enqueue_script('csc-highlight-admin',$base.'assets/parish-highlights-admin.js',array(),CSC_Controls::VERSION,true);
+        wp_enqueue_style('csc-highlight-admin',$base.'assets/parish-highlights-admin.css',array(),CSC_Controls::VERSION);
+    }
+    private static function schedule_row($index,$row) {
+        $prefix = 'schedule['.$index.']';
+        ?>
+        <fieldset class="csc-h-service">
+          <legend>Schedule entry</legend>
+          <label>Date <input type="date" name="<?php echo esc_attr($prefix.'[date]'); ?>" value="<?php echo esc_attr($row['date'] ?? ''); ?>"></label>
+          <label>Occasion (optional) <input type="text" maxlength="100" name="<?php echo esc_attr($prefix.'[occasion]'); ?>" value="<?php echo esc_attr($row['occasion'] ?? ''); ?>" placeholder="Christmas Eve"></label>
+          <label>Time <input type="time" name="<?php echo esc_attr($prefix.'[time]'); ?>" value="<?php echo esc_attr($row['time'] ?? ''); ?>"></label>
+          <label>Church or location <input type="text" maxlength="160" name="<?php echo esc_attr($prefix.'[location]'); ?>" value="<?php echo esc_attr($row['location'] ?? ''); ?>" placeholder="St. Peter's"></label>
+          <button type="button" class="button csc-h-remove">Remove entry</button>
+        </fieldset>
+        <?php
+    }
     private static function admin_url() { return admin_url('admin.php?page='.self::SLUG); }
     private static function status($row,$today) {
         if ($row['status'] !== 'publish') { return ucfirst($row['status']); }
@@ -172,16 +267,28 @@ final class CSC_Parish_Highlights {
           <p><strong><?php echo self::enabled() ? 'Public display enabled.' : 'Public display OFF — draft and private preview only.'; ?></strong> Display dates are inclusive, Central Time.</p>
           <?php if (isset($_GET['saved'])) : ?><div class="notice notice-success"><p>Highlight changes saved.</p></div><?php endif; ?>
           <h2><?php echo $id === '' ? 'Create a highlight' : 'Edit highlight'; ?></h2>
-          <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" style="max-width:760px">
+          <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" class="csc-h-form">
             <?php wp_nonce_field('csc_highlight_save'); ?>
             <input type="hidden" name="action" value="csc_highlight_save">
             <input type="hidden" name="id" value="<?php echo esc_attr($id); ?>">
             <input type="hidden" name="revision" value="<?php echo esc_attr(self::revision($state)); ?>">
-            <p><label for="csc-h-title"><strong>Headline</strong></label><br><input class="large-text" id="csc-h-title" name="title" required maxlength="160" value="<?php echo esc_attr($row['title']); ?>"></p>
-            <p><label for="csc-h-message"><strong>Schedule or description</strong></label><br><textarea class="large-text" id="csc-h-message" name="message" required rows="6" maxlength="2400"><?php echo esc_textarea($row['message']); ?></textarea><br><span class="description">Use a separate line for each Mass time or event. No flyer or HTML needed.</span></p>
+            <p><label for="csc-h-eyebrow"><strong>Introductory heading (optional)</strong></label><br><input class="large-text" id="csc-h-eyebrow" name="eyebrow" maxlength="100" placeholder="Celebrate the Season With Us" value="<?php echo esc_attr($row['eyebrow'] ?? ''); ?>"></p>
+            <p><label for="csc-h-title"><strong>Main headline</strong></label><br><input class="large-text" id="csc-h-title" name="title" required maxlength="160" value="<?php echo esc_attr($row['title']); ?>"></p>
+            <p><label for="csc-h-message"><strong>Introduction or text-only announcement</strong></label><br><textarea class="large-text" id="csc-h-message" name="message" rows="4" maxlength="2400"><?php echo esc_textarea($row['message']); ?></textarea><br><span class="description">Enter a short introduction, or the whole announcement for a text-only highlight.</span></p>
+            <h3>Schedule card (optional)</h3>
+            <p><label for="csc-h-schedule-title"><strong>Schedule heading</strong></label><br><input class="large-text" id="csc-h-schedule-title" name="schedule_title" maxlength="160" placeholder="Christmas Mass Schedule" value="<?php echo esc_attr($row['schedule_title'] ?? ''); ?>"></p>
+            <p class="description">Add one entry per service. Services on the same date automatically appear together, sorted by time. Enter an occasion once per date, or use the same wording for all entries that day. Times are Central Time. Leave all entry fields blank for a text-only highlight.</p>
+            <div id="csc-h-entries">
+              <?php foreach (array_values($row['schedule'] ?? array(array())) as $index=>$service) { self::schedule_row($index,$service); } ?>
+            </div>
+            <template id="csc-h-entry-template"><?php self::schedule_row('__INDEX__',array()); ?></template>
+            <p><button type="button" class="button" id="csc-h-add">+ Add schedule entry</button> <span id="csc-h-entry-count" class="description" aria-live="polite"></span></p>
+            <noscript><p>JavaScript is needed to add or remove schedule entries.</p></noscript>
+            <h3>Display dates and link</h3>
             <p><label for="csc-h-start"><strong>First day showing</strong></label><br><input type="date" name="start" id="csc-h-start" required value="<?php echo esc_attr($row['start']); ?>"></p>
             <p><label for="csc-h-end"><strong>Last day showing</strong></label><br><input type="date" name="end" id="csc-h-end" required value="<?php echo esc_attr($row['end']); ?>"></p>
             <p><label for="csc-h-url"><strong>Full schedule link (optional)</strong></label><br><input type="url" class="large-text" name="url" id="csc-h-url" value="<?php echo esc_attr($row['url']); ?>"></p>
+            <p><label for="csc-h-button-label"><strong>Button text (optional)</strong></label><br><input type="text" class="large-text" id="csc-h-button-label" name="button_label" maxlength="100" placeholder="View full schedule" value="<?php echo esc_attr($row['button_label'] ?? ''); ?>"></p>
             <?php if ($row['status'] === 'publish') : ?>
                 <button class="button button-primary" name="operation" value="publish" <?php disabled(!self::enabled()); ?>>Save published changes</button>
                 <button class="button" name="operation" value="draft">Withdraw to draft</button>
@@ -246,4 +353,5 @@ add_action('template_redirect',array('CSC_Parish_Highlights','preview_headers'),
 add_action('wp_enqueue_scripts',array('CSC_Parish_Highlights','enqueue'));
 add_action('wp_ajax_csc_highlight_preview',array('CSC_Parish_Highlights','preview_ajax'));
 add_action('admin_menu',array('CSC_Parish_Highlights','menu'));
+add_action('admin_enqueue_scripts',array('CSC_Parish_Highlights','admin_assets'));
 add_action('admin_post_csc_highlight_save',array('CSC_Parish_Highlights','save'));
