@@ -641,9 +641,14 @@ final class CBP_Plugin
     // its existing explicit replacement behavior.
     private function persist_preview($date, $job, $output, array $manifest, $source_sha256 = '', $create_only = false)
     {
-        $lock = 'cbp_preview_write_lock_' . get_current_user_id();
-        if (! add_option($lock, time(), '', false)) {
-            return new WP_Error('cbp_preview_busy', 'Another preview write is in progress.');
+        // The OS releases this private file lock even if PHP terminates.
+        $lock_path = trailingslashit(CBP_Storage::private_root()) . 'preview-write-' . absint(get_current_user_id()) . '.lock';
+        $lock = @fopen($lock_path, 'c');
+        if (! $lock || ! flock($lock, LOCK_EX | LOCK_NB)) {
+            if ($lock) {
+                fclose($lock);
+            }
+            return new WP_Error('cbp_preview_busy', 'Another preview write is in progress, or the private lock is unavailable.');
         }
         try {
             $previous = $this->get_preview();
@@ -672,7 +677,8 @@ final class CBP_Plugin
             }
             return $record;
         } finally {
-            delete_option($lock);
+            flock($lock, LOCK_UN);
+            fclose($lock);
         }
     }
 
