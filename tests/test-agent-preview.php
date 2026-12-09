@@ -32,6 +32,7 @@ function wp_safe_remote_get($url, $args) {
 function wp_remote_retrieve_response_code($r) { return $r['code']; }
 class CBP_Storage {
     public static function private_root() { return $GLOBALS['root']; }
+    public static function ensure_directories() { return true; }
     public static function create_job_directory($uid) {
         $path = self::private_root() . '/job-' . bin2hex(random_bytes(5));
         mkdir($path, 0700);
@@ -127,9 +128,48 @@ try {
     check(! is_wp_error($reused) && $reused['reused'] && $reused['sha256'] === $preview['sha256'], 'Identical source not reused');
     code($api->ability_prepare_bulletin_preview(array_merge($prepare, array('date' => '2026-12-20'))), 'cbp_pending_work');
     check(get_transient('cbp_preview_42') === $preview && count(glob($root . '/job-*')) === 1, 'Existing preview overwritten or temporary jobs leaked');
+    // Direct transport: multi-chunk PDF, retries, malformed chunks, and hash verification.
+    $direct = "%PDF-1.7\n" . str_repeat("A", 100000);
+    $chunk_size = CBP_Schedule_V38::DIRECT_CHUNK_BYTES;
+    $direct_args = array('expected_size' => strlen($direct), 'expected_source_sha256' => hash('sha256', $direct));
+    $append = function ($offset, $data) use ($api, $direct_args) {
+        return $api->ability_transfer_bulletin_source(array_merge($direct_args, array(
+            'operation' => 'append', 'offset' => $offset, 'chunk_base64' => base64_encode($data),
+        )));
+    };
+    $authorized = false;
+    code($append(0, substr($direct, 0, $chunk_size)), 'cbp_forbidden');
+    $authorized = true;
+    code($append($chunk_size, substr($direct, $chunk_size, $chunk_size)), 'cbp_chunk_offset');
+    code($append(0, 'bad'), 'cbp_chunk_invalid');
+    $first = $append(0, substr($direct, 0, $chunk_size));
+    check($first['received_bytes'] === $chunk_size && ! $first['complete'], 'First direct chunk failed');
+    $retry = $append(0, substr($direct, 0, $chunk_size));
+    check($retry['received_bytes'] === $chunk_size, 'Duplicate chunk appended twice');
+    code($append(0, substr_replace(substr($direct, 0, $chunk_size), 'B', 15, 1)), 'cbp_chunk_conflict');
+    $prepare_direct = array_merge($direct_args, array('operation' => 'prepare', 'date' => '2026-12-20', 'filename' => 'direct.pdf'));
+    code($api->ability_transfer_bulletin_source($prepare_direct), 'cbp_transfer_incomplete');
+    for ($offset = $chunk_size; $offset < strlen($direct); $offset += $chunk_size) {
+        $final = $append($offset, substr($direct, $offset, $chunk_size));
+        check(! is_wp_error($final), 'Direct append failed');
+    }
+    check($final['complete'] && $final['source_sha256'] === $direct_args['expected_source_sha256'], 'Direct checksum failed');
+    code($api->ability_transfer_bulletin_source($prepare_direct), 'cbp_pending_work');
+    check(get_transient('cbp_preview_42') === $preview, 'Direct preparation overwrote pending work');
+    CBP_Storage::delete_tree($preview['job']);
+    delete_transient('cbp_preview_42');
+    $prepared = $api->ability_transfer_bulletin_source($prepare_direct);
+    check(! is_wp_error($prepared) && $prepared['source_cleanup_complete'], 'Direct preview preparation failed');
+    $direct_preview = get_transient('cbp_preview_42');
+    check(file_get_contents($direct_preview['path']) === file_get_contents($front) . $direct . file_get_contents($back), 'Direct assembly order mismatch');
+    $bad_hash = array('expected_size' => strlen($source), 'expected_source_sha256' => str_repeat('0', 64), 'operation' => 'append', 'offset' => 0, 'chunk_base64' => base64_encode($source));
+    code($api->ability_transfer_bulletin_source($bad_hash), 'cbp_source_hash_mismatch');
+    check(! glob($root . '/agent-source-42/*.part'), 'Source transfer left a private partial file');
+    CBP_Storage::delete_tree($root . '/agent-source-42');
     echo "Agent preview boundary tests passed\n";
 } finally {
     foreach (glob($root . '/job-*') ?: array() as $job) { CBP_Storage::delete_tree($job); }
+    if (is_dir($root . '/agent-source-42')) { CBP_Storage::delete_tree($root . '/agent-source-42'); }
     foreach (glob($root . '/*') ?: array() as $file) { unlink($file); }
     rmdir($root);
 }
