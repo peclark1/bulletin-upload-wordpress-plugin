@@ -21,29 +21,60 @@
   };
   const preview = new URL(location.href).searchParams.get('csc_highlight_preview') === '1';
   const fragment = new URLSearchParams(location.hash.slice(1));
+  // Escape the constrained shortcode column into a full-width seasonal band.
+  // clientWidth excludes the browser's vertical scrollbar.
+  function resizeBand() {
+    root.style.setProperty('--csc-highlight-viewport',document.documentElement.clientWidth+'px');
+  }
+  resizeBand();
+  window.addEventListener('resize',resizeBand);
   function render(items, privateMode) {
     clear();
     if (!items.length) return;
-    if (privateMode) root.appendChild(el('p','csc-highlight-preview-label','PRIVATE PREVIEW — NOT PUBLIC'));
-    root.appendChild(el('p','csc-highlight-eyebrow','Parish Highlights'));
+    const inner = el('div','csc-highlight-inner');
+    if (privateMode) inner.appendChild(el('p','csc-highlight-preview-label','PRIVATE PREVIEW — NOT PUBLIC'));
     for (const item of items) {
       if (!item || typeof item.title !== 'string' || typeof item.message !== 'string') continue;
       const article = el('article','csc-highlight-card');
+      article.appendChild(el('p','csc-highlight-eyebrow',item.eyebrow || 'Parish Highlights'));
       article.appendChild(el('h2','csc-highlight-title',item.title));
-      article.appendChild(el('p','csc-highlight-message',item.message));
+      if (item.message) article.appendChild(el('p','csc-highlight-message',item.message));
+      if (Array.isArray(item.groups) && item.groups.length) {
+        const schedule = el('div','csc-highlight-schedule');
+        schedule.appendChild(el('h3','csc-highlight-schedule-title',item.schedule_title || 'Schedule'));
+        for (const group of item.groups) {
+          if (!group || !Array.isArray(group.services) || !group.services.length) continue;
+          const day = el('div','csc-highlight-day');
+          const label = [group.occasion,group.label].filter(Boolean).join(' • ');
+          day.appendChild(el('h4','csc-highlight-day-title',label));
+          const services = el('div','csc-highlight-services');
+          services.dataset.count = String(Math.min(group.services.length,3));
+          for (const service of group.services) {
+            const cell = el('div','csc-highlight-service');
+            cell.appendChild(el('p','csc-highlight-time',service.time));
+            cell.appendChild(el('p','csc-highlight-location',service.location));
+            services.appendChild(cell);
+          }
+          day.appendChild(services);
+          schedule.appendChild(day);
+        }
+        article.appendChild(schedule);
+      }
       if (item.url) {
         try {
           const url = new URL(item.url);
           if (url.protocol === 'https:' && !url.username && !url.password) {
-            const link = el('a','csc-highlight-link','View full schedule');
+            const link = el('a','csc-highlight-link',item.button_label || 'View full schedule');
             link.href = url.href;
             article.appendChild(link);
           }
         } catch (_) {}
       }
-      root.appendChild(article);
+      inner.appendChild(article);
     }
+    root.appendChild(inner);
     root.hidden = !root.querySelector('.csc-highlight-card');
+    resizeBand();
   }
   async function refresh() {
     const request = ++generation;
