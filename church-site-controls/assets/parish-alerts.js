@@ -2,13 +2,20 @@
     'use strict';
     const root = document.getElementById('csc-parish-alerts');
     if (!root) return;
+    // A visible alert owns this temporary layout state, not a saved theme
+    // setting. The outer header returns to normal when the notice is hidden.
+    function setVisible(visible) {
+        document.documentElement.classList.toggle('csc-alert-visible',visible);
+        root.hidden = !visible;
+    }
+    setVisible(false);
     const labels = { weather: 'Weather alert', cancellation: 'Cancellation', parish: 'Parish alert' };
     const fragment = new URLSearchParams(location.hash.slice(1));
     const previewId = fragment.get('csc-alert-preview');
     if (previewId) {
         // Only an authenticated, nonce-bound POST can return saved draft data.
         // Neither the HTML shell nor the public REST feed contains the draft.
-        const clearPreview = () => { root.replaceChildren(); root.hidden = true; };
+        const clearPreview = () => { root.replaceChildren(); setVisible(false); };
         let request = null;
         async function preview() {
             clearPreview();
@@ -42,9 +49,12 @@
                 const message = document.createElement('div');
                 message.className = 'csc-alert-message';
                 message.textContent = row.message;
-                card.append(label,title,message);
+                const inner = document.createElement('div');
+                inner.className = 'csc-alert-inner';
+                inner.append(label,title,message);
+                card.append(inner);
                 root.replaceChildren(marker,card);
-                root.hidden = false;
+                setVisible(true);
             } catch (err) {
                 if (request === activeRequest) clearPreview();
             } finally { clearTimeout(timeout); }
@@ -67,7 +77,7 @@
         expiryTimer = null;
         lastSignature = '';
         root.replaceChildren();
-        root.hidden = true;
+        setVisible(false);
     }
     function render() {
         if (expiryTimer !== null) clearTimeout(expiryTimer);
@@ -89,17 +99,20 @@
                 const message = document.createElement('div');
                 message.className = 'csc-alert-message';
                 message.textContent = row.message;
-                card.append(label,title,message);
+                const inner = document.createElement('div');
+                inner.className = 'csc-alert-inner';
+                inner.append(label,title,message);
                 if (policy && (row.category === 'weather' || row.category === 'cancellation')) {
                     const link = document.createElement('a');
                     link.href = policy;
                     link.textContent = 'View our winter weather policy';
-                    card.append(link);
+                    inner.append(link);
                 }
+                card.append(inner);
                 fragment.append(card);
             });
             root.replaceChildren(fragment);
-            root.hidden = false;
+            setVisible(true);
             lastSignature = signature;
         }
         const next = Math.min(...records.map(row => row.expires_at));
