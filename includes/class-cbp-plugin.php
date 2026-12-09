@@ -279,28 +279,13 @@ final class CBP_Plugin
             $this->redirect('error', __('Select at least one PDF file or a folder containing PDF files.', 'church-bulletin-publisher'));
         }
 
-        usort($components, function ($a, $b) {
-            if ($a['group'] !== $b['group']) {
-                return $a['group'] - $b['group'];
-            }
-            return strnatcasecmp($a['label'], $b['label']);
-        });
-
-        $inputs = array($settings['front_cover']);
-        $manifest = array(__('Front cover', 'church-bulletin-publisher'));
-        foreach ($components as $component) {
-            $inputs[] = $component['path'];
-            $manifest[] = $component['label'];
-        }
-        $inputs[] = $settings['back_cover'];
-        $manifest[] = __('Back cover', 'church-bulletin-publisher');
-
-        $output = trailingslashit($job) . 'preview.pdf';
-        $merged = CBP_PDF_Merger::merge($inputs, $output);
-        if (is_wp_error($merged)) {
+        $assembled = $this->assemble_preview_components($job, $components);
+        if (is_wp_error($assembled)) {
             CBP_Storage::delete_tree($job);
-            $this->redirect('error', $merged->get_error_message());
+            $this->redirect('error', $assembled->get_error_message());
         }
+        $output = $assembled['path'];
+        $manifest = $assembled['manifest'];
 
         $this->store_preview($date, $job, $output, $manifest);
     }
@@ -557,17 +542,138 @@ final class CBP_Plugin
         return $manifest;
     }
 
+    // Browser uploads and agent uploads use the same server-side merge ordering.
+    private function assemble_preview_components($job, array $components)
+    {
+        usort($components, function ($a, $b) {
+            if ($a['group'] !== $b['group']) {
+                return $a['group'] - $b['group'];
+            }
+            return strnatcasecmp($a['label'], $b['label']);
+        });
+
+        $settings = $this->settings();
+        $inputs = array($settings['front_cover']);
+        $manifest = array(__('Front cover', 'church-bulletin-publisher'));
+        foreach ($components as $component) {
+            $inputs[] = $component['path'];
+            $manifest[] = $component['label'];
+        }
+        $inputs[] = $settings['back_cover'];
+        $manifest[] = __('Back cover', 'church-bulletin-publisher');
+
+        $output = trailingslashit($job) . 'preview.pdf';
+        $merged = CBP_PDF_Merger::merge($inputs, $output);
+        if (is_wp_error($merged)) {
+            return $merged;
+        }
+
+        return array('path' => $output, 'manifest' => $manifest);
+    }
+
+    // Never replace a pending preview or extracted review through the agent path.
+    public function prepare_agent_preview($date, $source_path, $filename, $source_sha256)
+    {
+        if (! current_user_can('manage_options')) {
+            return new WP_Error('cbp_forbidden', 'Administrator permission required.');
+        }
+        if (! $this->valid_date($date) || ! CBP_PDF_Merger::is_pdf($source_path)
+            || ! hash_equals($source_sha256, (string) hash_file('sha256', $source_path))) {
+            return new WP_Error('cbp_invalid_source', 'Invalid date or PDF source checksum.');
+        }
+        $existing = $this->get_preview();
+        $review = get_transient('cbp_schedule_review_' . get_current_user_id());
+        if ($existing || $review !== false) {
+            if (is_array($existing) && ($existing['date'] ?? '') === $date
+                && ($existing['source_sha256'] ?? '') === $source_sha256
+                && ! empty($existing['path']) && CBP_PDF_Merger::is_pdf($existing['path'])
+                && hash_equals((string) ($existing['sha256'] ?? ''), (string) hash_file('sha256', $existing['path']))) {
+                return array('date' => $date, 'sha256' => $existing['sha256'], 'reused' => true);
+            }
+            return new WP_Error('cbp_pending_work', 'A pending preview or review exists. Finish or discard it manually first.');
+        }
+        $settings = $this->settings();
+        if (! CBP_PDF_Merger::is_pdf($settings['front_cover']) || ! CBP_PDF_Merger::is_pdf($settings['back_cover'])) {
+            return new WP_Error('cbp_missing_covers', 'Both saved cover PDFs are required.');
+        }
+        $job = CBP_Storage::create_job_directory(get_current_user_id());
+        if (is_wp_error($job)) {
+            return $job;
+        }
+        $keep = false;
+        try {
+            $saved = trailingslashit($job) . 'component-001.pdf';
+            if (! copy($source_path, $saved) || ! hash_equals($source_sha256, (string) hash_file('sha256', $saved))) {
+                return new WP_Error('cbp_source_copy', 'Could not copy and verify the private source.');
+            }
+            $assembled = $this->assemble_preview_components($job, array(array(
+                'path' => $saved,
+                'label' => sanitize_file_name($filename),
+                'group' => 10,
+            )));
+            if (is_wp_error($assembled)) {
+                return $assembled;
+            }
+            $stored = $this->persist_preview($date, $job, $assembled['path'], $assembled['manifest'], $source_sha256, true);
+            if (is_wp_error($stored)) {
+                return $stored;
+            }
+            $keep = true;
+            return array('date' => $date, 'sha256' => $stored['sha256'], 'reused' => false);
+        } finally {
+            if (! $keep) {
+                CBP_Storage::delete_tree($job);
+            }
+        }
+    }
+
     private function store_preview($date, $job, $output, array $manifest)
     {
-        $this->discard_preview();
-        set_transient($this->preview_key(), array(
-            'date' => $date,
-            'path' => $output,
-            'job' => $job,
-            'sha256' => hash_file('sha256', $output),
-            'manifest' => $manifest,
-        ), self::PREVIEW_TTL);
+        $stored = $this->persist_preview($date, $job, $output, $manifest);
+        if (is_wp_error($stored)) {
+            CBP_Storage::delete_tree($job);
+            $this->redirect('error', $stored->get_error_message());
+        }
         $this->redirect('success', __('Private preview created. Review it before publishing.', 'church-bulletin-publisher'));
+    }
+
+    // Shared commit gate; the agent is create-only while the browser retains
+    // its existing explicit replacement behavior.
+    private function persist_preview($date, $job, $output, array $manifest, $source_sha256 = '', $create_only = false)
+    {
+        $lock = 'cbp_preview_write_lock_' . get_current_user_id();
+        if (! add_option($lock, time(), '', false)) {
+            return new WP_Error('cbp_preview_busy', 'Another preview write is in progress.');
+        }
+        try {
+            $previous = $this->get_preview();
+            if ($create_only && ($previous || get_transient('cbp_schedule_review_' . get_current_user_id()) !== false)) {
+                return new WP_Error('cbp_pending_work', 'A pending preview or review appeared during upload. No existing work was replaced.');
+            }
+            $sha256 = hash_file('sha256', $output);
+            if (! is_string($sha256) || ! CBP_PDF_Merger::is_pdf($output)) {
+                return new WP_Error('cbp_invalid_preview', 'The assembled preview is invalid.');
+            }
+            $record = array(
+                'date' => $date,
+                'path' => $output,
+                'job' => $job,
+                'sha256' => $sha256,
+                'manifest' => $manifest,
+            );
+            if ($source_sha256 !== '') {
+                $record['source_sha256'] = $source_sha256;
+            }
+            if (! set_transient($this->preview_key(), $record, self::PREVIEW_TTL)) {
+                return new WP_Error('cbp_preview_store', 'Could not save the private preview.');
+            }
+            if ($previous && ! empty($previous['job']) && $previous['job'] !== $job) {
+                CBP_Storage::delete_tree($previous['job']);
+            }
+            return $record;
+        } finally {
+            delete_option($lock);
+        }
     }
 
     private function get_preview()
