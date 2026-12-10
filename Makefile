@@ -25,6 +25,7 @@ info:
 
 test: deps
 	@php tests/regression/run.php
+	@php tests/test-agent-preview.php
 
 deps:
 	@command -v composer >/dev/null 2>&1 || (echo "ERROR: composer is not installed. On Ubuntu: sudo apt install composer" >&2; exit 1)

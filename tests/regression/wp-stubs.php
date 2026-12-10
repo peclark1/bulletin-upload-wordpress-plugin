@@ -26,6 +26,11 @@ if (! class_exists('WP_Error')) {
             $this->message = (string) $message;
         }
 
+        public function get_error_code()
+        {
+            return $this->code;
+        }
+
         public function get_error_message()
         {
             return $this->message;

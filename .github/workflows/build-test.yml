@@ -33,6 +33,9 @@ jobs:
           php tests/regression/run.php
           php tests/regression/run-candidates.php
 
+      - name: Run agent preview boundary tests
+        run: php tests/test-agent-preview.php
+
       - name: Upload candidate regression diagnostics
         if: always()
         uses: actions/upload-artifact@v4
