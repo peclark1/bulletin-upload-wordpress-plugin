@@ -7,6 +7,7 @@ if (! defined('ABSPATH')) {
 final class CBP_Plugin
 {
     const OPTION = 'cbp_settings';
+    const SCHEDULE_PREVIEW_RECIPIENTS = 'cbp_schedule_preview_recipients';
     const PREVIEW_TTL = 2 * DAY_IN_SECONDS;
     private static $instance;
 
@@ -22,6 +23,7 @@ final class CBP_Plugin
     {
         add_action('admin_menu', array($this, 'admin_menu'));
         add_action('admin_enqueue_scripts', array($this, 'admin_assets'));
+        add_action('admin_post_cbp_save_schedule_preview_recipients', array($this, 'save_schedule_preview_recipients'));
         add_action('admin_post_cbp_save_covers', array($this, 'save_covers'));
         add_action('admin_post_cbp_create_preview', array($this, 'create_preview'));
         add_action('admin_post_cbp_get_cover', array($this, 'get_cover'));
@@ -157,6 +159,20 @@ final class CBP_Plugin
                 </section>
             </div>
 
+            <?php if (self::can_manage_schedule_preview_recipients()) : ?>
+                <section class="cbp-card">
+                    <h2><?php esc_html_e('Schedule preview email', 'church-bulletin-publisher'); ?></h2>
+                    <form action="<?php echo esc_url(admin_url('admin-post.php')); ?>" method="post">
+                        <input type="hidden" name="action" value="cbp_save_schedule_preview_recipients">
+                        <?php wp_nonce_field('cbp_save_schedule_preview_recipients'); ?>
+                        <label for="cbp-schedule-preview-recipients"><?php esc_html_e('Schedule preview recipients', 'church-bulletin-publisher'); ?></label>
+                        <p><textarea class="large-text" rows="3" id="cbp-schedule-preview-recipients" name="schedule_preview_recipients" aria-describedby="cbp-schedule-preview-description"><?php echo esc_textarea(implode("\n", self::schedule_preview_recipients())); ?></textarea></p>
+                        <p class="description" id="cbp-schedule-preview-description"><?php esc_html_e('Enter email addresses separated by commas or new lines. Everyone will appear in To. Leave blank to skip the email.', 'church-bulletin-publisher'); ?></p>
+                        <?php submit_button(__('Save recipients', 'church-bulletin-publisher'), 'secondary'); ?>
+                    </form>
+                </section>
+            <?php endif; ?>
+
             <section class="cbp-card cbp-preview">
                 <h2><?php esc_html_e('3. Review and publish', 'church-bulletin-publisher'); ?></h2>
                 <?php if (! $preview) : ?>
@@ -188,6 +204,46 @@ final class CBP_Plugin
             </section>
         </div>
         <?php
+    }
+
+    public static function can_manage_schedule_preview_recipients()
+    {
+        // The delegated publisher role maps manage_options only on this screen.
+        $user = wp_get_current_user();
+        return current_user_can('manage_options')
+            && (! empty($user->allcaps['manage_options']) || (is_multisite() && is_super_admin($user->ID)));
+    }
+
+    public static function schedule_preview_recipients()
+    {
+        return (array) get_option(self::SCHEDULE_PREVIEW_RECIPIENTS, array());
+    }
+
+    public function save_schedule_preview_recipients()
+    {
+        if (! self::can_manage_schedule_preview_recipients()) {
+            wp_die(esc_html__('Access denied.', 'church-bulletin-publisher'), '', array('response' => 403));
+        }
+        check_admin_referer('cbp_save_schedule_preview_recipients');
+
+        if (! isset($_POST['schedule_preview_recipients']) || ! is_string($_POST['schedule_preview_recipients'])) {
+            $this->redirect('error', __('The recipient list could not be read.', 'church-bulletin-publisher'));
+        }
+
+        $recipients = array();
+        foreach (preg_split('/[,\r\n]+/', wp_unslash($_POST['schedule_preview_recipients'])) as $entry) {
+            $email = trim($entry);
+            if ($email === '') {
+                continue;
+            }
+            if (! is_email($email)) {
+                $this->redirect('error', __('Enter valid email addresses separated by commas or new lines. Your previous list was kept.', 'church-bulletin-publisher'));
+            }
+            $recipients[strtolower($email)] = $email;
+        }
+
+        update_option(self::SCHEDULE_PREVIEW_RECIPIENTS, array_values($recipients), false);
+        $this->redirect('success', __('Schedule preview recipients saved.', 'church-bulletin-publisher'));
     }
 
     public function save_covers()

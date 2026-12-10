@@ -16,6 +16,7 @@ $root = dirname(__DIR__, 2);
 require $root . '/tests/regression/wp-stubs.php';
 require $root . '/vendor/autoload.php';
 require $root . '/includes/class-cbp-schedule.php';
+require $root . '/includes/class-cbp-plugin.php';
 require $root . '/includes/class-cbp-parser-context.php';
 require $root . '/includes/class-cbp-weekly-normalizer.php';
 require $root . '/includes/class-cbp-site-displays.php';
@@ -466,7 +467,19 @@ if (class_exists('CBP_Schedule_V34')) {
             'livestream' => array(),
         ),
     );
+    $recipients = array('reviewer@example.org');
+    update_option(CBP_Plugin::SCHEDULE_PREVIEW_RECIPIENTS, $recipients);
     $payload = $v34->ability_get_review();
+    $GLOBALS['cbp_regression_user_caps'] = array('cbp_publish_bulletins' => true);
+    $delegated_payload = $v34->ability_get_review();
+    unset($GLOBALS['cbp_regression_user_caps']);
+    update_option(CBP_Plugin::SCHEDULE_PREVIEW_RECIPIENTS, array());
+    if (($payload['schedule_preview_recipients'] ?? null) !== $recipients
+        || isset($delegated_payload['schedule_preview_recipients'])
+        || ($v34->ability_get_review()['schedule_preview_recipients'] ?? null) !== array()) {
+        fwrite(STDERR, "V34 regression: recipient list must honor administrator access and the empty setting.\n");
+        exit(1);
+    }
     $revision = is_array($payload) ? ($payload['revision'] ?? '') : '';
     if ($revision === '') {
         fwrite(STDERR, "V34 regression: review ability did not return a revision token.\n");
