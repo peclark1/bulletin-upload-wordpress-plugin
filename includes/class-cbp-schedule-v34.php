@@ -314,7 +314,11 @@ final class CBP_Schedule_V34
         if (! is_array($review)) {
             return new WP_Error('cbp_no_review', __('There is no pending Bulletin Publisher review for this administrator.', 'church-bulletin-publisher'));
         }
-        return $this->ability_review_payload($review);
+        $payload = $this->ability_review_payload($review);
+        if (CBP_Plugin::can_manage_schedule_preview_recipients()) {
+            $payload['schedule_preview_recipients'] = CBP_Plugin::schedule_preview_recipients();
+        }
+        return $payload;
     }
 
     public function ability_update_review_row($input)

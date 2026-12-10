@@ -99,6 +99,11 @@ function get_bloginfo($field = '')
 function do_action() { return true; }
 function check_admin_referer() { return true; }
 function current_user_can() { return true; }
+function is_multisite() { return false; }
+function wp_get_current_user()
+{
+    return (object) array('ID' => get_current_user_id(), 'allcaps' => $GLOBALS['cbp_regression_user_caps'] ?? array('manage_options' => true));
+}
 function is_admin() { return (bool) ($GLOBALS['cbp_regression_is_admin'] ?? true); }
 function get_current_user_id() { return 1; }
 function wp_nonce_field() { return ''; }
