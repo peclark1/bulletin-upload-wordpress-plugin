@@ -26,6 +26,7 @@ function wp_clear_scheduled_hook($hook) { unset($GLOBALS['next_cron']); }
 function nocache_headers() {}
 function check_admin_referer($action) { return true; }
 function get_current_user_id() { return 1; }
+function wp_generate_uuid4() { static $n=0; return sprintf('12345678-1234-1234-1234-%012d',++$n); }
 function admin_url($path) { return 'https://stpeterpr.org/wp-admin/'.$path; }
 function add_query_arg($args,$url) { return $url.'?'.http_build_query($args); }
 function wp_safe_redirect($url) { throw new PreviewResponse(302,$url); }
@@ -78,6 +79,7 @@ class CSC_Controls {
 require_once __DIR__.'/../includes/class-csc-alert-rules.php';
 require_once __DIR__.'/../includes/class-csc-parish-alerts.php';
 require_once __DIR__.'/../includes/class-csc-alert-flocknote.php';
+require_once __DIR__.'/../includes/class-csc-alert-automatic.php';
 function check($test,$label) {
     if (!$test) { fwrite(STDERR,"FAIL: ".$label.PHP_EOL); exit(1); }
 }
@@ -227,3 +229,73 @@ check($next===$GLOBALS['next_cron'],'schedule reconciliation idempotent');
 CSC_Alert_Flocknote::deactivate();
 check(empty($GLOBALS['next_cron']),'deactivation clears schedule');
 echo "Manual alerts and Flocknote review tests passed.\n";
+
+// Automatic protocol, live activation guard, correction and isolation.
+$GLOBALS['caps']=array('edit_pages','publish_pages');
+$at=strtotime('2026-12-13T15:00:00Z');
+$makeAuto=static function($id,$subject,$ts,$body='Possibly truncated ...') {
+    return array('guid'=>hash('sha256',$id),'category'=>CSC_Alert_Rules::category($subject),'title'=>$subject,'message'=>$body,'published'=>$ts);
+};
+$base=array('records'=>array(),'audit'=>array());
+$source=$makeAuto('a','CANCELLATION: No Mass, Rosary or Stations at either church today | through today',$at);
+$auto=CSC_Alert_Automatic::transition($base,$source,$at,'demo-a');
+check(count($auto['records'])===1 && $auto['records']['demo-a']['status']==='publish','complete subject accepted');
+check($auto['records']['demo-a']['expires_at']===strtotime('2026-12-14T06:00:00Z'),'same-day expiry at Central midnight');
+check(strpos($auto['records']['demo-a']['message'],'Possibly truncated')===false,'RSS body never automatically displayed');
+check(CSC_Alert_Automatic::transition($auto,$source,$at+1,'demo-repeat')===$auto,'same source replay ignored');
+$duplicate=CSC_Alert_Automatic::transition($auto,$makeAuto('duplicate',$source['title'],$at+1),$at+1,'demo-duplicate');
+check(count($duplicate['records'])===1 && $duplicate['auto_seen'][hash('sha256','duplicate')]['result']==='duplicate','semantic duplicate suppressed');
+$corrected=$makeAuto('update','CANCELLATION: UPDATE: 12:10 PM Mass will take place at St. Peter’s; evening Masses canceled | through today | replaces No Mass, Rosary or Stations at either church today',$at+60);
+$updated=CSC_Alert_Automatic::transition($duplicate,$corrected,$at+60,'demo-b');
+check($updated['records']['demo-a']['status']==='withdrawn' && $updated['records']['demo-b']['status']==='publish','explicit correction atomically replaces original');
+check(count($updated['audit'])===3,'publish, replace, publish audited');
+check(!CSC_Alert_Rules::active($updated['records']['demo-b'],strtotime('2026-12-14T06:00:00Z')),'corrected notice expires');
+foreach (array(
+    'Weekly bulletin',
+    'CANCELLATION: No Church activities today',
+    'CANCELLATION: No Mass ... | through today',
+    'CANCELLATION: No Mass tomorrow | through today',
+    'CANCELLATION: No Mass | through 2026-02-30',
+    'CANCELLATION: No Mass today | through 2026-12-15',
+    'CANCELLATION: No Mass | through 2026-12-31',
+    'CANCELLATION: UPDATE: New plan | through today | replaces Unknown alert',
+    'CANCELLATION: New plan | through today | replaces No Mass'
+) as $i=>$bad) {
+    $held=CSC_Alert_Automatic::transition($base,$makeAuto('bad'.$i,$bad,$at),$at,'bad');
+    check(!$held['records'] && $held['auto_seen'][hash('sha256','bad'.$i)]['result']==='review','ambiguous/unmarked notice held: '.$bad);
+}
+$future=CSC_Alert_Automatic::interpret($makeAuto('f','CANCELLATION: No 9 AM Mass at St. Peter’s on December 18 | through 2026-12-18',$at),$at);
+check(!is_wp_error($future) && $future['expires_at']===strtotime('2026-12-19T06:00:00Z'),'advance cancellation date honored');
+$manual=$auto;
+unset($manual['records']['demo-a']['auto_key']);
+$held=CSC_Alert_Automatic::transition($manual,$corrected,$at+60,'no-replace');
+check(count($held['records'])===1 && $held['records']['demo-a']['status']==='publish','manual edit never overwritten by automatic update');
+$old=$GLOBALS['options'][CSC_Parish_Alerts::OPTION];
+check(!CSC_Alert_Automatic::enabled(),'automatic publication defaults off even when public alerts enabled');
+check(CSC_Parish_Alerts::process_automatic(array($source),$at)===true && $GLOBALS['options'][CSC_Parish_Alerts::OPTION]===$old,'disabled processing never changes live storage');
+// Demo data is stored separately and public feed cannot see it.
+$updated['now']=$at+60;
+$demoId='12345678-1234-1234-1234-999999999999';
+$updated['records'][$demoId]=$updated['records']['demo-b'];
+$GLOBALS['options'][CSC_Alert_Automatic::DEMO_OPTION]=$updated;
+check(strpos(CSC_Parish_Alerts::preview_item($demoId)['title'],'DEMO')===0,'manager can preview simulated alert');
+check(CSC_Parish_Alerts::feed()->data['items']===array_values(CSC_Parish_Alerts::feed()->data['items']),'public feed remains normal');
+check(strpos(json_encode(CSC_Parish_Alerts::feed()->data),'12:10 PM Mass will take place')===false,'demo data never enters public feed');
+$GLOBALS['caps']=array();
+check(CSC_Parish_Alerts::preview_item($demoId)===null,'anonymous cannot see demo');
+$GLOBALS['caps']=array('edit_pages','publish_pages');
+$GLOBALS['options'][CSC_Alert_Automatic::DEMO_OPTION]['now']=strtotime('2026-12-14T06:00:00Z');
+check(CSC_Parish_Alerts::preview_item($demoId)===null,'demo expiry uses simulated clock');
+// Explicit enable with activation boundary; fixed test clock is intentional.
+define('CSC_ALERT_FLOCKNOTE_AUTO_ENABLED',true);
+define('CSC_ALERT_FLOCKNOTE_AUTO_START','2026-12-13T08:59');
+check(CSC_Alert_Automatic::enabled(),'explicit automatic publication enable');
+$GLOBALS['options'][CSC_Parish_Alerts::OPTION]=$base;
+$beforeCutoff=$makeAuto('before','CANCELLATION: No Mass at St. Peter’s | through today',$at-61);
+check(CSC_Parish_Alerts::process_automatic(array($beforeCutoff,$source),$at)===true,'live automatic processing committed');
+$live=$GLOBALS['options'][CSC_Parish_Alerts::OPTION];
+check(count($live['records'])===1 && !isset($live['auto_seen'][$beforeCutoff['guid']]),'never replay preactivation alert');
+check(CSC_Parish_Alerts::process_automatic(array($source),$at+1)===true && $GLOBALS['options'][CSC_Parish_Alerts::OPTION]===$live,'repeated polling is idempotent');
+$GLOBALS['site']='https://example.org';
+check(!CSC_Alert_Automatic::enabled(),'wrong installation cannot automatically publish');
+echo "Automatic alerts, correction, expiration and isolated preview tests passed.\n";

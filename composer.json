@@ -4,7 +4,7 @@
   "type": "wordpress-plugin",
   "require": {
     "php": ">=7.4",
-    "smalot/pdfparser": "2.12.5"
+    "smalot/pdfparser": "2.15.0"
   },
   "config": {
     "optimize-autoloader": true,
