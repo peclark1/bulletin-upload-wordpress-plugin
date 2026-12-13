@@ -139,7 +139,8 @@ final class CSC_Alert_Automatic {
     }
 
     public static function demo_state() {
-        $state=get_option(self::DEMO_OPTION,array('records'=>array(),'audit'=>array(),'auto_seen'=>array(),'now'=>time()));
+        $state=get_option(self::DEMO_OPTION,null);
+        if ($state===null) { return array('records'=>array(),'audit'=>array(),'auto_seen'=>array(),'now'=>time()); }
         return is_array($state) && isset($state['records'],$state['audit'],$state['auto_seen'],$state['now']) &&
             is_array($state['records']) && is_array($state['audit']) && is_array($state['auto_seen']) && is_int($state['now']) ? $state : null;
     }
@@ -152,21 +153,42 @@ final class CSC_Alert_Automatic {
         return array('category'=>$row['category'],'title'=>'DEMO — '.$row['title'],'message'=>$row['message']);
     }
 
+    private static function demo_revision($stored) {
+        return hash('sha256',serialize($stored));
+    }
+    private static function demo_persist($before,$after) {
+        global $wpdb;
+        if ($before===null) {
+            $changed=$wpdb->query($wpdb->prepare(
+                "INSERT IGNORE INTO {$wpdb->options} (option_name,option_value,autoload) VALUES (%s,%s,'no')",
+                self::DEMO_OPTION,maybe_serialize($after)));
+        } else {
+            $changed=$wpdb->query($wpdb->prepare(
+                "UPDATE {$wpdb->options} SET option_value=%s WHERE option_name=%s AND BINARY option_value=BINARY %s",
+                maybe_serialize($after),self::DEMO_OPTION,maybe_serialize($before)));
+        }
+        wp_cache_delete(self::DEMO_OPTION,'options');
+        wp_cache_delete('notoptions','options');
+        wp_cache_delete('alloptions','options');
+        return $changed===1;
+    }
     public static function demo_action() {
         if (!CSC_Parish_Alerts::can_manage()) { wp_die('Not authorized.','',array('response'=>403)); }
         check_admin_referer('csc_alert_demo');
+        $stored=get_option(self::DEMO_OPTION,null);
         $state=self::demo_state();
         if (!$state) { wp_die('Demo storage invalid.'); }
         $action=isset($_POST['demo_action']) && is_string($_POST['demo_action']) ? wp_unslash($_POST['demo_action']) : '';
         $revision=isset($_POST['demo_revision']) && is_string($_POST['demo_revision']) ? wp_unslash($_POST['demo_revision']) : '';
-        if (!hash_equals(hash('sha256',serialize(array_diff_key($state,array('now'=>true)))),$revision)) {
+        if (!hash_equals(self::demo_revision($stored),$revision)) {
             wp_die('Demo changed. Reload and retry.','',array('response'=>409));
         }
         if ($action==='reset') {
             $next=array('records'=>array(),'audit'=>array(),'auto_seen'=>array(),'now'=>time());
         } elseif ($action==='advance') {
             $next=$state;
-            $next['now']+=86400;
+            $zone=new DateTimeZone(self::ZONE);
+            $next['now']=(new DateTimeImmutable('@'.$state['now']))->setTimezone($zone)->modify('+1 day')->getTimestamp();
         } elseif ($action==='send') {
             $subject=isset($_POST['demo_subject']) && is_string($_POST['demo_subject']) ? sanitize_text_field(wp_unslash($_POST['demo_subject'])) : '';
             $body=isset($_POST['demo_body']) && is_string($_POST['demo_body']) ? sanitize_textarea_field(wp_unslash($_POST['demo_body'])) : '';
@@ -184,7 +206,7 @@ final class CSC_Alert_Automatic {
             $next=self::transition($next,$rows[0],$next['now'],wp_generate_uuid4());
         } else { wp_die('Unknown demo action.'); }
         // Separate storage; even the public gate cannot expose this data.
-        if (!update_option(self::DEMO_OPTION,$next,false) && $next!==$state) {
+        if ($next!==$stored && !self::demo_persist($stored,$next)) {
             wp_die('Demo could not be saved.');
         }
         wp_safe_redirect(admin_url('admin.php?page=parish-alerts#csc-alert-demo'));
@@ -196,7 +218,7 @@ final class CSC_Alert_Automatic {
         $state=self::demo_state();
         if (!$state) { echo '<p>Demo storage needs attention.</p>'; return; }
         $day=self::local_day($state['now']);
-        $revision=hash('sha256',serialize(array_diff_key($state,array('now'=>true))));
+        $revision=self::demo_revision(get_option(self::DEMO_OPTION,null));
         ?>
         <h2 id="csc-alert-demo">Private demonstration — simulate Flocknote</h2>
         <p><strong>No email or text is sent. No public alert can be created here.</strong> The same validation, update and expiry rules run against isolated demonstration records.</p>
