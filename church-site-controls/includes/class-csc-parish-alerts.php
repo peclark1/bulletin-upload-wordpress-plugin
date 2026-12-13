@@ -55,6 +55,34 @@ final class CSC_Parish_Alerts {
         return $changed === 1;
     }
 
+    // Process only fresh candidates after explicit live activation. One atomic
+    // commit contains the alerts, replacement history and source decisions.
+    public static function process_automatic($candidates,$now) {
+        if (!CSC_Alert_Automatic::enabled()) { return true; }
+        $before=self::state();
+        if (is_wp_error($before)) { return $before; }
+        if (isset($before['auto_seen']) && !is_array($before['auto_seen'])) {
+            return new WP_Error('csc_alert_state','Automatic alert history is invalid.');
+        }
+        $next=$before;
+        $rows=array_values($candidates);
+        usort($rows,static function($a,$b){return ($a['published'] ?? 0) <=> ($b['published'] ?? 0);});
+        foreach ($rows as $source) {
+            $ts=$source['published'] ?? null;
+            if (!is_int($ts) || $ts<=CSC_Alert_Automatic::cutoff() || $ts>$now || $ts<$now-2*DAY_IN_SECONDS) { continue; }
+            $next=CSC_Alert_Automatic::transition($next,$source,$now,wp_generate_uuid4());
+        }
+        if ($next!==$before && !self::persist($before,$next)) {
+            return new WP_Error('csc_alert_busy','Alert records changed during automatic processing; retry on next poll.');
+        }
+        return true;
+    }
+    public static function automatic_decisions() {
+        if (!self::can_manage()) { return array(); }
+        $state=self::state();
+        return is_wp_error($state) ? array() : ($state['auto_seen'] ?? array());
+    }
+
     public static function validate($input, $now) {
         $category = $input['category'] ?? '';
         if (!is_string($category) || !isset(self::LABELS[$category])) {
@@ -124,7 +152,8 @@ final class CSC_Parish_Alerts {
         $state = self::state();
         if (is_wp_error($state)) { return null; }
         $row = $state['records'][$id] ?? null;
-        if (!is_array($row) || $row['status'] !== 'draft') { return null; }
+        if (!is_array($row)) { return CSC_Alert_Automatic::demo_preview($id); }
+        if ($row['status'] !== 'draft') { return null; }
         return array_intersect_key($row,array_flip(array('category','title','message')));
     }
     public static function preview_ajax() {
@@ -280,9 +309,10 @@ final class CSC_Parish_Alerts {
           <?php endforeach; ?>
           </tbody></table>
           <?php CSC_Alert_Flocknote::review_panel($state['records']); ?>
+          <?php CSC_Alert_Automatic::demo_panel(); ?>
           <h2>Recent history</h2>
           <ul><?php foreach (array_slice(array_reverse($state['audit']),0,30) as $event) : ?>
-              <li><?php echo esc_html(wp_date('Y-m-d H:i',$event['at'],new DateTimeZone(self::ZONE)).' — '.$event['intent'].' — '.$event['title'].' — user '.$event['actor']); ?></li>
+              <li><?php echo esc_html(wp_date('Y-m-d H:i',$event['at'],new DateTimeZone(self::ZONE)).' — '.$event['intent'].' — '.$event['title'].' — '.($event['actor']===0?'Flocknote automation':'user '.$event['actor'])); ?></li>
           <?php endforeach; ?></ul>
         </div>
         <?php
