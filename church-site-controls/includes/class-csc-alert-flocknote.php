@@ -53,7 +53,7 @@ final class CSC_Alert_Flocknote {
             if ($initial || !$row['category'] || !is_int($row['published']) ||
                 $row['published'] <= $state['baseline'] ||
                 $row['published'] < $now-2*DAY_IN_SECONDS || $row['published'] > $now+300 ||
-                $row['message'] === '' || strlen($row['title']) > 240 || strlen($row['message']) > 4000) { continue; }
+                strlen($row['title']) > 240 || strlen($row['message']) > 4000) { continue; }
             $fingerprint = CSC_Alert_Rules::fingerprint($row['category'],$row['title'],$row['message']);
             $duplicate = false;
             foreach ($state['candidates'] as $candidate) {
@@ -165,7 +165,9 @@ final class CSC_Alert_Flocknote {
         if (!self::persist($reserved,$next)) {
             return new WP_Error('csc_rss_busy','Review state changed during the check.');
         }
-        return $error === '' ? true : new WP_Error('csc_rss_fetch',$error);
+        if ($error !== '') { return new WP_Error('csc_rss_fetch',$error); }
+        $automatic=CSC_Parish_Alerts::process_automatic($next['candidates'],time());
+        return $automatic;
     }
     public static function poll() {
         if (!CSC_Parish_Alerts::can_manage() || !self::configured()) {
@@ -188,10 +190,12 @@ final class CSC_Alert_Flocknote {
     }
     public static function review_panel($records = array()) {
         if (!CSC_Parish_Alerts::can_manage()) { return; }
-        echo '<h2>Flocknote review</h2><p>Imported excerpts never publish automatically. Confirm the full original message, affected service, and expiration before manually creating an alert.</p>';
+        echo '<h2>Flocknote review</h2><p>Imported email body excerpts are review-only. Complete explicitly marked subjects may publish only when automatic publication is enabled. Confirm the original message before manually publishing a review item.</p>';
         if (!self::configured()) { echo '<p>Flocknote review is disabled pending configuration.</p>'; return; }
         $state = self::state();
         $scheduled = self::scheduled_enabled();
+        echo '<p><strong>Automatic publication: '.(CSC_Alert_Automatic::enabled()?'Enabled':'OFF — private demonstration and review only').'</strong></p>';
+        $decisions=CSC_Parish_Alerts::automatic_decisions();
         echo '<p>Scheduled review: '.($scheduled ? 'Enabled (two-minute target; WordPress Cron is traffic-dependent).' : 'Off — manual checks only.').'</p>';
         if ($scheduled) {
             $next = wp_next_scheduled(self::CRON);
@@ -219,7 +223,13 @@ final class CSC_Alert_Flocknote {
                 if (($saved['source_guid'] ?? '') === $guid) { $existing = $id; break; }
             }
             $link = add_query_arg(array('page'=>'parish-alerts', ($existing ? 'edit' : 'source')=>($existing ?: $guid)),admin_url('admin.php'));
-            echo '<div class="notice notice-info"><p><strong>'.esc_html($row['title']).'</strong></p><p>'.esc_html($row['message']).'</p><p>Review excerpt only — may be truncated.</p><p><a class="button" href="'.esc_url($link).'">'.($existing ? 'Open linked alert' : 'Prepare draft from message').'</a></p></div>';
+            $decision=$decisions[$guid] ?? null;
+            echo '<div class="notice notice-info"><p><strong>'.esc_html($row['title']).'</strong></p><p>'.esc_html($row['message']).'</p><p>Review excerpt only — may be truncated.</p>';
+            if ($decision) { echo '<p><strong>'.esc_html(ucfirst($decision['result'])).':</strong> '.esc_html($decision['reason']).'</p>'; }
+            if (!$decision || $decision['result']==='review' || $existing) {
+                echo '<p><a class="button" href="'.esc_url($link).'">'.($existing ? 'Open linked alert' : 'Prepare draft from message').'</a></p>';
+            }
+            echo '</div>';
         }
     }
 }
