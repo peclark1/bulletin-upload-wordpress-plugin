@@ -1,6 +1,6 @@
 <?php
 final class CSC_Controls {
-    const VERSION = '0.7.0-dev1';
+    const VERSION = '0.7.1-dev1';
     const SITE = 'https://stpeterpr.org/design-demo';
     const LIVE_SITE = 'https://stpeterpr.org';
     const PREFIX = 'csc_change_';
@@ -227,3 +227,4 @@ final class CSC_Controls {
         return true;
     }
 }
+

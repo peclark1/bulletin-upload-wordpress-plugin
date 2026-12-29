@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Church Site Controls
  * Description: Reversible Kadence appearance, menu and hero edits for authorized parish installations.
- * Version: 0.7.0-dev1
+ * Version: 0.7.1-dev1
  * Requires at least: 6.9
  * Requires PHP: 7.4
  * License: GPL-2.0-or-later
@@ -25,3 +25,4 @@ require_once __DIR__ . '/includes/class-csc-parish-highlights.php';
 register_deactivation_hook(__FILE__,array('CSC_Alert_Flocknote','deactivate'));
 add_action('wp_abilities_api_categories_init', array('CSC_Controls', 'register_category'));
 add_action('wp_abilities_api_init', array('CSC_Controls', 'register_abilities'));
+

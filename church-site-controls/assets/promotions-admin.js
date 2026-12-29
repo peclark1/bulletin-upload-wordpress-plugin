@@ -28,7 +28,7 @@
     }
     if (infoButton && infoLabel && infoUrl) {
       infoButton.textContent = infoLabel.value.trim() || 'More Information';
-      infoButton.hidden = !infoUrl.value.trim();
+      infoButton.hidden = !infoUrl.value.trim() && infoButton.dataset.weeklyAuto !== '1';
     }
     if (signupButton && signupLabel && signupUrl) {
       signupButton.textContent = signupLabel.value.trim() || 'Sign Up';
@@ -44,18 +44,24 @@
     event.preventDefault();
     if (!frame) {
       frame = wp.media({
-        title: 'Choose a parish promotion graphic',
-        button: { text: 'Use this graphic' },
-        library: { type: 'image' },
+        title: 'Choose a parish event flyer',
+        button: { text: 'Use this flyer' },
+        library: { type: ['image', 'application/pdf'] },
         multiple: false
       });
       frame.on('select', () => {
         const item = frame.state().get('selection').first();
         if (!item) return;
         const image = item.toJSON();
+        const pdf = image.mime === 'application/pdf';
+        const src = image.sizes?.medium?.url || image.sizes?.full?.url || (image.type === 'image' ? image.url : '');
+        if ((!pdf && image.type !== 'image') || !src) {
+          window.alert('Choose a JPG, PNG, or PDF with a generated image preview. If a PDF has no preview, use a JPG instead.');
+          return;
+        }
         field.value = String(image.id);
         const img = document.createElement('img');
-        img.src = image.sizes?.medium?.url || image.url;
+        img.src = src;
         img.alt = image.alt || image.title || 'Selected promotion graphic';
         preview.replaceChildren(img);
         updateCard();
@@ -92,3 +98,4 @@
   }
   updateCard();
 })();
+

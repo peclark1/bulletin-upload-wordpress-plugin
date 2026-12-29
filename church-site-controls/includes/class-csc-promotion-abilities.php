@@ -139,8 +139,8 @@ final class CSC_Promotion_Abilities {
         if (!CSC_Parish_Promotions::valid_window($values['start'],$values['end'])) {
             return self::error('csc_invalid_input','Invalid inclusive display date window.');
         }
-        if (!wp_attachment_is_image($values['image_id']) || !wp_get_attachment_image_url($values['image_id'],'full')) {
-            return self::error('csc_invalid_image','Select an existing Media Library image.');
+        if (!CSC_Parish_Promotions::valid_flyer($values['image_id'])) {
+            return self::error('csc_invalid_image','Select a Media Library image or a PDF with a generated image preview.');
         }
         // Refuse matching artwork or matching title with overlapping display windows.
         foreach ($rows as $row) {
@@ -169,3 +169,4 @@ final class CSC_Promotion_Abilities {
     }
 }
 add_action('wp_abilities_api_init',array('CSC_Promotion_Abilities','register'));
+
