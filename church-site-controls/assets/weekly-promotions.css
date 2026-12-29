@@ -1,0 +1,10 @@
+.csc-weekly-promotions[hidden] { display: none !important; }
+.csc-weekly-promotions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; align-items: start; }
+.csc-weekly-promotion { min-width: 0; padding: 24px; background: #fff; border: 1px solid #e4dfd5; border-radius: 8px; text-align: center; scroll-margin-top: 110px; }
+.csc-weekly-promotion .csc-weekly-title { margin: 0 0 12px; color: #243b63; font-size: clamp(1.2rem, 2vw, 1.6rem); }
+.csc-weekly-details p { margin: 0 0 8px; color: #39475b; }
+.csc-weekly-flyer { display: block; margin: 16px auto; }
+.csc-weekly-poster { display: block; width: auto; height: auto; max-width: 100%; max-height: 660px; margin: 0 auto; object-fit: contain; }
+.csc-weekly-open { display: inline-block; background: #243b63; color: #fff !important; border-radius: 4px; text-decoration: none; padding: 10px 18px; font-weight: 600; }
+.csc-weekly-open:hover, .csc-weekly-open:focus-visible { background: #172b48; color: #fff; }
+@media (max-width: 760px) { .csc-weekly-promotions { grid-template-columns: minmax(0, 1fr); } .csc-weekly-promotion { padding: 16px; } }

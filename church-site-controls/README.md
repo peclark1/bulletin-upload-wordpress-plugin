@@ -476,3 +476,33 @@ promotion.
 Run `make test-church-site-controls` before building the separate ZIP.
 Test on staging before installing on production, including a draft, duplicate
 rejection, stale browser/agent edits, publish/withdraw and public feed verification.
+
+
+## Date-controlled Weekly Events flyers (0.7.1-dev1)
+
+The Parish Promotions record is the source of truth for both the homepage
+and the Upcoming Parish Gatherings section of Parish Weekly Events (page 3636).
+On the authorized staging or production site, add **one** Shortcode block
+containing `[parish_promotions_weekly_events]` under that section heading.
+The shortcode is limited to that page and managed promotions mode. It renders
+a shell populated from the same no-store REST feed as the homepage, so cached
+page HTML cannot retain a poster after the end date. No scheduled database
+deletion, page writes, or duplicate Media Library uploads occur when staff
+save, withdraw, or expire a promotion. Remove manually maintained old flyer
+cards during a separately reviewed, reversible page migration; do not remove
+unrelated content or historical Media Library attachments.
+
+By default, leave the More Information URL empty to automatically send
+visitors to the event's stable flyer anchor on Weekly Events. A supplied
+explicit information URL remains an override for backward compatibility.
+A flyer appears only if published, within its inclusive local display dates,
+and has valid artwork. Draft, future, withdrawn, expired, missing-artwork and
+demo records are not shown. Weekly Events links to the original uploaded flyer
+for printing; images and PDFs with WordPress-generated image previews are
+accepted. If a host cannot generate a PDF preview, staff must use a JPG/PNG
+instead. Verify staging media processing before promising PDF support.
+
+Deployment: install the updated plugin, insert the shortcode, verify the
+public feed and the page on desktop/mobile, and clear any existing cached
+page HTML once. Do not toggle production gates. Roll back the page revision
+and plugin package if the smoke test fails.

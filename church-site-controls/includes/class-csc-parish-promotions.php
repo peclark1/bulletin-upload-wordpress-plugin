@@ -9,6 +9,8 @@ final class CSC_Parish_Promotions {
     const MODE_OPTION = 'csc_parish_promotions_live';
     const MENU_SLUG = 'parish-promotions';
     const META_PREFIX = '_csc_promo_';
+    const WEEKLY_PAGE_ID = 3636;
+    const WEEKLY_SHORTCODE = 'parish_promotions_weekly_events';
 
     public static function on_authorized_site() {
         return CSC_Controls::site_identity() !== false &&
@@ -150,12 +152,56 @@ final class CSC_Parish_Promotions {
             return $row['status'] === 'publish' &&
                 CSC_Parish_Promotions::valid_window($row['start'], $row['end']) &&
                 $row['start'] <= $today && $today <= $row['end'] &&
-                $row['image_id'] > 0 && wp_attachment_is_image($row['image_id']);
+                CSC_Parish_Promotions::valid_flyer($row['image_id']);
         }));
         usort($active, static function ($a, $b) {
             return ($a['sort'] <=> $b['sort']) ?: ($a['id'] <=> $b['id']);
         });
         return $active;
+    }
+
+    // WordPress creates an image preview for PDFs when its PDF image editor
+    // is available. Never use an actual PDF file as an <img> source.
+    public static function valid_flyer($id) {
+        if (!$id) { return false; }
+        if (wp_attachment_is_image($id)) {
+            return (bool) wp_get_attachment_image_url($id, 'large');
+        }
+        if (!function_exists('get_post_mime_type') || get_post_mime_type($id) !== 'application/pdf') {
+            return false;
+        }
+        $meta = wp_get_attachment_metadata($id);
+        return !empty($meta['sizes']['full']['file']) &&
+            (bool) wp_get_attachment_image_url($id, 'large') &&
+            (bool) wp_get_attachment_url($id);
+    }
+
+    public static function weekly_page_url() {
+        if (!self::enabled() || !function_exists('has_shortcode')) { return ''; }
+        $page = get_post(self::WEEKLY_PAGE_ID);
+        if (!$page || $page->post_type !== 'page' || $page->post_status !== 'publish' ||
+            !empty($page->post_password) || !has_shortcode($page->post_content, self::WEEKLY_SHORTCODE)) {
+            return '';
+        }
+        return get_permalink($page->ID) ?: '';
+    }
+
+    public static function weekly_shortcode() {
+        if (!self::enabled() || !is_page(self::WEEKLY_PAGE_ID)) { return ''; }
+        return '<div class="csc-weekly-promotions" data-feed-url="' .
+            esc_url(rest_url('parish-promotions/v1/carousel')) .
+            '" aria-label="Upcoming parish flyers" hidden></div>';
+    }
+
+    public static function weekly_assets() {
+        if (!self::enabled() || !is_page(self::WEEKLY_PAGE_ID)) { return; }
+        $base = plugin_dir_url(dirname(__FILE__) . '/../church-site-controls.php');
+        wp_enqueue_style('csc-weekly-promotions', $base . 'assets/weekly-promotions.css', array(), CSC_Controls::VERSION);
+        wp_enqueue_script('csc-weekly-promotions', $base . 'assets/weekly-promotions.js', array(), CSC_Controls::VERSION, true);
+    }
+
+    private static function weekly_anchor($id) {
+        return 'parish-promotion-' . (int) $id;
     }
 
     private static function image($id, $title, $alt) {
@@ -168,7 +214,7 @@ final class CSC_Parish_Promotions {
         );
     }
 
-    private static function public_item($row, $demo = false) {
+    private static function public_item($row, $demo = false, $weekly_url = '') {
         $image = self::image($row['image_id'], $row['title'], $row['alt']);
         if (!$image) { return null; }
         return array(
@@ -177,7 +223,7 @@ final class CSC_Parish_Promotions {
             'event_when' => $demo ? '' : ($row['event_when'] ?? ''),
             'event_where' => $demo ? '' : ($row['event_where'] ?? ''),
             'description' => $demo ? '' : ($row['description'] ?? ''),
-            'info_url' => $demo ? '' : $row['info_url'],
+            'info_url' => $demo ? '' : ($row['info_url'] ?: ($weekly_url ? $weekly_url . '#' . self::weekly_anchor($row['id']) : '')),
             'info_label' => $row['info_label'],
             'signup_url' => $demo ? '' : $row['signup_url'],
             'signup_label' => $row['signup_label'],
@@ -197,11 +243,26 @@ final class CSC_Parish_Promotions {
         $demo = !self::enabled();
         $rows = $demo ? self::sample_rows() : self::active_records();
         $items = array();
+        $weekly_items = array();
+        $weekly_url = $demo ? '' : self::weekly_page_url();
         foreach ($rows as $row) {
-            $item = self::public_item($row, $demo);
-            if ($item) { $items[] = $item; }
+            $item = self::public_item($row, $demo, $weekly_url);
+            if (!$item) { continue; }
+            $items[] = $item;
+            if (!$demo && $weekly_url) {
+                // The public list uses exactly the same eligible records as the
+                // homepage, and the original attachment is available to print.
+                $weekly_items[] = array(
+                    'anchor' => self::weekly_anchor($row['id']),
+                    'title' => $item['title'], 'image' => $item['image'],
+                    'event_when' => $item['event_when'], 'event_where' => $item['event_where'],
+                    'description' => $item['description'],
+                    'flyer_url' => wp_get_attachment_url($row['image_id']) ?: $item['image']['src'],
+                );
+            }
         }
-        return array('mode' => $demo ? 'demo' : 'managed', 'items' => $items, 'presentation' => self::enhanced_enabled() ? 'cards' : 'legacy');
+        return array('mode' => $demo ? 'demo' : 'managed', 'items' => $items,
+            'weekly_items' => $weekly_items, 'presentation' => self::enhanced_enabled() ? 'cards' : 'legacy');
     }
 
     public static function rest_routes() {
@@ -268,7 +329,7 @@ final class CSC_Parish_Promotions {
           <h1 class="wp-heading-inline">Parish Promotions</h1>
           <a href="<?php echo esc_url($base); ?>" class="page-title-action csc-promo-add-new">Add New Promotion</a>
           <hr class="wp-header-end">
-          <p>Manage the featured posters above Quick Links on the homepage. Artwork appears exactly as uploaded; the buttons are displayed below it.</p>
+          <p>Upload a flyer once to display it on the homepage and Parish Weekly Events. Both locations follow the same display dates.</p>
           <?php if (self::enabled()) : ?>
             <p><strong>New card layout:</strong> <?php echo self::enhanced_enabled() ? 'Public display enabled.' : 'Private preview only; visitors still see the existing carousel.'; ?>
               <a class="button" target="_blank" rel="noopener" href="<?php echo esc_url(add_query_arg('csc_promo_preview','1',home_url('/')).'#csc-promo-nonce='.rawurlencode(wp_create_nonce('csc_promo_layout_preview'))); ?>">Preview new homepage layout</a>
@@ -293,7 +354,7 @@ final class CSC_Parish_Promotions {
               <strong>Homepage display:</strong>
               <?php echo self::enabled() ? '<span class="csc-promo-pill">Staff-managed promotions</span>' : '<span class="csc-promo-pill is-demo">Historical design samples</span>'; ?>
               <p><?php echo self::enabled()
-                  ? 'Only published promotions within their display dates appear. If none qualify, the section is hidden.'
+                  ? 'Published promotions appear during their display dates and automatically disappear when they end.'
                   : 'Your currently approved Alpha, Bible Timeline and Rummage Sale sample carousel remains visible. Build and preview real promotions before switching.'; ?></p>
             </div>
             <form action="<?php echo esc_url(admin_url('admin-post.php')); ?>" method="post">
@@ -328,15 +389,16 @@ final class CSC_Parish_Promotions {
                   <p><label for="csc-description">Short description</label><textarea class="large-text" id="csc-description" name="description" rows="3" maxlength="600"><?php echo esc_textarea($row['description']); ?></textarea></p>
                 </fieldset>
                 <div class="csc-promo-image-field">
-                  <label for="csc-image-id"><strong>Promotional graphic *</strong></label>
+                  <label for="csc-image-id"><strong>Event flyer (image or PDF) *</strong></label>
                   <input type="hidden" id="csc-image-id" name="image_id" value="<?php echo esc_attr((string) $row['image_id']); ?>">
                   <div id="csc-image-preview" class="csc-promo-image-preview">
-                    <?php if ($row['image_id'] && wp_attachment_is_image($row['image_id'])) {
+                    <?php if ($row['image_id'] && self::valid_flyer($row['image_id'])) {
                         echo wp_get_attachment_image($row['image_id'], 'medium', false, array('alt' => 'Selected graphic preview'));
                     } else { echo '<span>No graphic selected</span>'; } ?>
                   </div>
-                  <button type="button" id="csc-image-choose" class="button">Choose or upload graphic</button>
+                  <button type="button" id="csc-image-choose" class="button">Choose or upload flyer</button>
                   <button type="button" id="csc-image-clear" class="button">Clear</button>
+                  <p class="description">Choose an image (such as JPG or PNG) or a PDF with a generated preview. The original file is available on Weekly Events.</p>
                 </div>
                 <p><label for="csc-alt"><strong>Accessible description of the poster</strong></label>
                   <textarea class="large-text" rows="2" id="csc-alt" name="alt" placeholder="Briefly describe the important details shown on the graphic"><?php echo esc_textarea($row['alt']); ?></textarea>
@@ -348,7 +410,8 @@ final class CSC_Parish_Promotions {
                     <input required type="date" id="csc-end" name="end" value="<?php echo esc_attr($row['end']); ?>"></p>
                 </div>
                 <p class="description">The end date is inclusive. Dates use the WordPress site's local time; these are promotion display dates, not necessarily event dates.</p>
-                <fieldset><legend><strong>More Information button (optional)</strong></legend>
+                <fieldset><legend><strong>More Information button</strong></legend>
+                  <p class="description"><?php echo self::weekly_page_url() ? 'Leave the address blank to link automatically to this flyer on Parish Weekly Events. Enter an address only if you want a different destination.' : 'Automatic Weekly Events links are not set up on this site yet. Contact the website administrator before using this feature.'; ?></p>
                   <p><label for="csc-info-label">Button text</label>
                     <input class="regular-text" id="csc-info-label" name="info_label" maxlength="60" value="<?php echo esc_attr($row['info_label']); ?>"></p>
                   <p><label for="csc-info-url">Information page or external URL</label>
@@ -370,12 +433,12 @@ final class CSC_Parish_Promotions {
                   <h3>Preview before saving</h3>
                   <div class="csc-promo-card-inner">
                     <div id="csc-card-preview-image" class="csc-promo-card-image">
-                      <?php if ($row['image_id'] && wp_attachment_is_image($row['image_id'])) {
+                      <?php if ($row['image_id'] && self::valid_flyer($row['image_id'])) {
                           echo wp_get_attachment_image($row['image_id'], 'medium', false, array('alt' => 'Promotion artwork preview'));
                       } else { echo '<span>Choose a graphic to preview the promotion.</span>'; } ?>
                     </div>
                     <div class="csc-promo-card-buttons">
-                      <span id="csc-card-info" class="csc-promo-card-link" <?php if (!$row['info_url']) : ?>hidden<?php endif; ?>><?php echo esc_html($row['info_label']); ?></span>
+                      <span id="csc-card-info" class="csc-promo-card-link" data-weekly-auto="<?php echo self::weekly_page_url() ? '1' : '0'; ?>" <?php if (!$row['info_url'] && !self::weekly_page_url()) : ?>hidden<?php endif; ?>><?php echo esc_html($row['info_label']); ?></span>
                       <span id="csc-card-signup" class="csc-promo-card-link is-primary" <?php if (!$row['signup_url']) : ?>hidden<?php endif; ?>><?php echo esc_html($row['signup_label']); ?></span>
                     </div>
                   </div>
@@ -398,7 +461,7 @@ final class CSC_Parish_Promotions {
 
             <section class="csc-promo-panel">
               <h2>Saved promotions</h2>
-              <p>Drafts do not appear publicly. Published entries begin and end automatically on their scheduled display dates.</p>
+              <p>Drafts do not appear publicly. Published flyers begin and end automatically on both pages on their scheduled display dates.</p>
               <?php if (!$records) : ?>
                 <p>No staff-managed promotions have been created yet. The historical examples will remain visible until you enable the new workflow.</p>
               <?php else : ?>
@@ -415,7 +478,7 @@ final class CSC_Parish_Promotions {
                 </tbody></table>
               <?php endif; ?>
               <p><strong>Current site date:</strong> <?php echo esc_html($today); ?> (WordPress timezone: <?php echo esc_html(wp_timezone_string()); ?>)</p>
-              <p><strong>Homepage:</strong> <a href="<?php echo esc_url(home_url('/')); ?>" target="_blank" rel="noopener noreferrer">Open staging homepage</a></p>
+              <p><strong>Homepage:</strong> <a href="<?php echo esc_url(home_url('/')); ?>" target="_blank" rel="noopener noreferrer">Open homepage</a></p>
             </section>
           </div>
         </div>
@@ -485,7 +548,7 @@ final class CSC_Parish_Promotions {
         $sort = filter_var($v('sort'), FILTER_VALIDATE_INT);
         $info = self::url($v('info_url')); $signup = self::url($v('signup_url'));
         if (!$title || strlen($title) > 160) { return new WP_Error('csc_promotion_save', 'Enter a promotion title of 160 characters or less.', array('status' => 400)); }
-        if (!$image_id || !wp_attachment_is_image($image_id)) { return new WP_Error('csc_promotion_save', 'Select a valid image from the Media Library.', array('status' => 400)); }
+        if (!self::valid_flyer($image_id)) { return new WP_Error('csc_promotion_save', 'Choose an image or a PDF with a generated preview from the Media Library. If the PDF has no preview, save its first page as a JPG and select that instead.', array('status' => 400)); }
         if (!self::valid_window($start, $end)) { return new WP_Error('csc_promotion_save', 'Enter valid display start and end dates (end date may not precede start).', array('status' => 400)); }
         if (is_wp_error($info)) { return $info; }
         if (is_wp_error($signup)) { return $signup; }
@@ -554,3 +617,7 @@ add_action('admin_post_csc_promotion_save', array('CSC_Parish_Promotions', 'save
 add_action('admin_post_csc_promotion_mode', array('CSC_Parish_Promotions', 'set_mode'));
 add_action('template_redirect', array('CSC_Parish_Promotions','preview_headers'),0);
 add_action('wp_ajax_csc_promo_layout_preview', array('CSC_Parish_Promotions','preview_ajax'));
+
+
+add_action('init', static function () { add_shortcode(CSC_Parish_Promotions::WEEKLY_SHORTCODE, array('CSC_Parish_Promotions', 'weekly_shortcode')); });
+add_action('wp_enqueue_scripts', array('CSC_Parish_Promotions', 'weekly_assets'));

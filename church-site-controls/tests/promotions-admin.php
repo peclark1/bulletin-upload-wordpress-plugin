@@ -48,11 +48,17 @@ function add_action($name, $callback) { $GLOBALS['hooks'][$name] = $callback; }
 function get_posts($options) { return $GLOBALS['posts']; }
 function get_post_meta($id, $key, $single = true) { return $GLOBALS['meta'][$id][$key] ?? ''; }
 function get_post($id) {
+    if ($id === 3636) { return $GLOBALS['weekly_page'] ?? null; }
     foreach ($GLOBALS['posts'] as $post) { if ($post->ID === $id) return $post; }
     return null;
 }
 function wp_attachment_is_image($id) { return in_array($id, array(3487,3449,3437,5001,5002,5003), true); }
-function wp_get_attachment_image_url($id, $size) { return wp_attachment_is_image($id) ? 'https://stpeterpr.org/design-demo/wp-content/uploads/' . $id . '.jpg' : false; }
+function wp_get_attachment_image_url($id, $size) { return (wp_attachment_is_image($id) || $id === 7001) ? 'https://stpeterpr.org/design-demo/wp-content/uploads/' . $id . '.jpg' : false; }
+function get_post_mime_type($id) { return in_array($id, array(7001,7002), true) ? 'application/pdf' : 'image/jpeg'; }
+function wp_get_attachment_metadata($id) { return $id === 7001 ? array('sizes'=>array('full'=>array('file'=>'7001-pdf.jpg'))) : array(); }
+function wp_get_attachment_url($id) { return 'https://stpeterpr.org/design-demo/wp-content/uploads/' . $id . (in_array($id,array(7001,7002),true) ? '.pdf' : '.jpg'); }
+function has_shortcode($content, $tag) { return strpos($content, '[' . $tag . ']') !== false; }
+function get_permalink($id) { return CSC_Controls::SITE . '/?page_id=' . $id; }
 function wp_get_attachment_image_srcset($id, $size) { return ''; }
 function wp_date($format) { return '2026-10-18'; }
 function is_admin() { return false; }
@@ -155,6 +161,30 @@ $GLOBALS['meta'][11]['_csc_promo_event_where']="St. Peter's";
 $GLOBALS['meta'][11]['_csc_promo_description']='A short announcement.';
 $enhanced=CSC_Parish_Promotions::public_feed();
 check_backend($enhanced['items'][0]['event_when']==='Wednesday at 5:30 PM' && $enhanced['items'][0]['event_where']==="St. Peter's" && $enhanced['items'][0]['description']==='A short announcement.','optional details included in public feed');
+// The same source of truth controls both pages; no page write is needed.
+check_backend($enhanced['weekly_items'] === array(), 'weekly feed disabled before shortcode is installed');
+$GLOBALS['weekly_page']=(object)array('ID'=>3636,'post_type'=>'page','post_status'=>'publish','post_content'=>'[parish_promotions_weekly_events]');
+$GLOBALS['meta'][11]['_csc_promo_info_url']='';
+$weekly=CSC_Parish_Promotions::public_feed();
+check_backend(count($weekly['weekly_items'])===2, 'Weekly Events includes only active records');
+check_backend($weekly['items'][0]['info_url']===CSC_Controls::SITE.'/?page_id=3636#parish-promotion-11', 'automatic More Information link uses stable anchor');
+check_backend($weekly['items'][1]['info_url']===CSC_Controls::SITE.'/?page_id=22', 'explicit legacy link preserved');
+check_backend($weekly['weekly_items'][0]['anchor']==='parish-promotion-11' && $weekly['weekly_items'][0]['flyer_url']===wp_get_attachment_url(5002),'original flyer opens from unique anchor');
+check_backend(!in_array(15,array_column(CSC_Parish_Promotions::active_records('2026-10-19'),'id'),true),'inclusive end expires next local day');
+get_post(11)->post_status='draft';
+check_backend(count(CSC_Parish_Promotions::public_feed()['weekly_items'])===1, 'withdrawn flyer disappears immediately');
+get_post(11)->post_status='publish';
+check_backend(CSC_Parish_Promotions::valid_flyer(7001) && !CSC_Parish_Promotions::valid_flyer(7002), 'PDF with preview accepted, previewless PDF refused');
+$GLOBALS['meta'][11]['_csc_promo_image_id']=7001;
+$pdf=CSC_Parish_Promotions::public_feed()['weekly_items'][0];
+check_backend(substr($pdf['image']['src'],-4)==='.jpg' && substr($pdf['flyer_url'],-4)==='.pdf','PDF renders preview and links original');
+$GLOBALS['meta'][11]['_csc_promo_image_id']=5002;
+$GLOBALS['weekly_page']->post_content='';
+check_backend(CSC_Parish_Promotions::public_feed()['weekly_items']===array() && CSC_Parish_Promotions::public_feed()['items'][0]['info_url']==='', 'no broken generated link if shortcode removed');
+$GLOBALS['weekly_page']->post_content='[parish_promotions_weekly_events]';
+$GLOBALS['live_mode']='0';
+check_backend(CSC_Parish_Promotions::public_feed()['weekly_items']===array(), 'demo posters never enter Weekly Events');
+$GLOBALS['live_mode']='1';
 $response = CSC_Parish_Promotions::rest_feed();
 check_backend($response->status === 200 && strpos($response->headers['Cache-Control'], 'no-store') !== false, 'date-sensitive endpoint forbids caching');
 $GLOBALS['posts'] = array();
@@ -249,3 +279,4 @@ check_backend(!is_wp_error($withdrawn) && !$withdrawn['active'] && $withdrawn['r
 check_backend(count(CSC_Parish_Promotions::records())===1 && count(CSC_Parish_Promotions::active_records())===0, 'withdrawn record retained');
 check_backend($GLOBALS['audit']['csc_promotion_change_'.$changed['change_id']]['before']['end']==='2026-10-20', 'durable prior values recorded');
 echo $GLOBALS['count'] . " Parish Promotions admin/backend tests passed.\n";
+
