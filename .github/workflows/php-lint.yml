@@ -20,3 +20,11 @@ jobs:
           php church-site-controls/tests/promotions-preview.php
           node church-site-controls/tests/promotions-layout.js
           node church-site-controls/tests/weekly-promotions.js
+      - name: Package tested Church Site Controls
+        run: zip -qr church-site-controls-0.7.1-dev1.zip church-site-controls -x 'church-site-controls/tests/*'
+      - name: Upload tested plugin package
+        uses: actions/upload-artifact@v4
+        with:
+          name: church-site-controls-0.7.1-dev1
+          path: church-site-controls-0.7.1-dev1.zip
+          if-no-files-found: error
